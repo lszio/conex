@@ -10,6 +10,12 @@ web/dist
 .zvec-grep
 .gitnexus
 
+# Tool-local session plans (`.zcode/`, `.omp/`). Plans are not the record:
+# b5f547c removed the phase plans from history on purpose. Design, contracts
+# and evidence are the record; a session plan is scratch space for one run.
+.zcode/
+.omp/
+
 # Test and CI leftovers
 /test-results
 /playwright-report
