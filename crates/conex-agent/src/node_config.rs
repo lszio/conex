@@ -143,9 +143,11 @@ pub struct NodePrivateConfig {
     /// kid -> raw Ed25519 public key (hex). Installed by the administrator;
     /// nothing here is fetched from the network.
     pub approved_public_keys: BTreeMap<String, String>,
-    /// Direct-entry listen address. Loopback by construction: a non-loopback
-    /// address additionally requires `allow_remote_direct` and TLS.
-    pub direct_listen: String,
+    /// Direct-entry listen addresses. A single string or a list both parse
+    /// (one config key, no dual track). Every non-loopback address still
+    /// requires `allow_remote_direct` and TLS.
+    #[serde(default, deserialize_with = "string_or_vec")]
+    pub direct_listen: Vec<String>,
     /// Exact web origins allowed to fetch direct tickets (CORS + Origin).
     #[serde(default)]
     pub approved_web_origins: Vec<String>,
@@ -264,14 +266,22 @@ impl NodeConfig {
                     ));
                 }
             }
-            let listen: std::net::SocketAddr = private
-                .direct_listen
-                .parse()
-                .map_err(|_| "node direct_listen must be a socket address".to_string())?;
-            if !listen.ip().is_loopback() && !private.allow_remote_direct {
-                return Err(
-                    "non-loopback direct_listen requires allow_remote_direct and TLS".into(),
-                );
+            if private.direct_listen.is_empty() {
+                return Err("node direct_listen requires at least one socket address".into());
+            }
+            let mut seen_listens = BTreeSet::new();
+            for entry in &private.direct_listen {
+                let listen: std::net::SocketAddr = entry.parse().map_err(|_| {
+                    format!("node direct_listen entry {entry} must be a socket address")
+                })?;
+                if !seen_listens.insert(entry.as_str()) {
+                    return Err(format!("node direct_listen entry {entry} is duplicated"));
+                }
+                if !listen.ip().is_loopback() && !private.allow_remote_direct {
+                    return Err(
+                        "non-loopback direct_listen requires allow_remote_direct and TLS".into(),
+                    );
+                }
             }
             for origin in &private.approved_web_origins {
                 if !is_valid_origin(origin) {
@@ -385,6 +395,35 @@ impl NodeConfig {
     }
 }
 
+/// `direct_listen` accepts one socket-address string or a list of them; the
+/// single-value form keeps older configs valid (one config key, no dual track).
+fn string_or_vec<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct StringOrVec;
+    impl<'de> serde::de::Visitor<'de> for StringOrVec {
+        type Value = Vec<String>;
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a socket address string or a list of them")
+        }
+        fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
+            Ok(vec![value.to_string()])
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut entries = Vec::new();
+            while let Some(entry) = seq.next_element::<String>()? {
+                entries.push(entry);
+            }
+            Ok(entries)
+        }
+    }
+    deserializer.deserialize_any(StringOrVec)
+}
+
 /// Same shape as the host's origin check: a bare scheme+authority string.
 fn is_valid_origin(origin: &str) -> bool {
     let authority = origin
@@ -406,6 +445,44 @@ pub fn read_secret(backend: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    /// A minimal otherwise-valid node config; `private_block` is appended
+    /// verbatim so each test exercises its own `[private]` shape.
+    fn load_with_private(private_block: &str) -> Result<super::NodeConfig, String> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("node.toml");
+        let data_dir = dir.path().join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::write(
+            &path,
+            format!(
+                r#"node_id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+node_ref = "test-node"
+operator_principal = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+data_dir = "{}"
+local_socket = "{}"
+applications = ["app.toml"]
+permissions = ["agent.read"]
+
+[publication]
+url = "ws://127.0.0.1:1/wss"
+token_backend = "env:CONEX_NODE_TOKEN"
+space_id = "private"
+integration_id = "local"
+endpoint_prefix = "test"
+allow_loopback_ws = true
+exposure_principals = []
+exposure_tenants = []
+
+{private_block}
+"#,
+                data_dir.display(),
+                data_dir.join("operator.sock").display(),
+            ),
+        )
+        .unwrap();
+        super::NodeConfig::load(&path)
+    }
+
     #[test]
     fn invalid_node_config_does_not_echo_secret_input() {
         let dir = tempfile::tempdir().unwrap();
@@ -416,5 +493,102 @@ mod tests {
             .err()
             .expect("unknown field rejected");
         assert!(!error.contains(secret));
+    }
+
+    #[test]
+    fn direct_listen_accepts_single_string_backward_compatible() {
+        let config = load_with_private(
+            r#"[private]
+hub_issuer = "conex://hub.test"
+tenant = "private"
+direct_listen = "127.0.0.1:7451"
+approved_public_keys = { test = "1111111111111111111111111111111111111111111111111111111111111111" }
+approved_web_origins = []
+allow_remote_direct = false
+"#,
+        )
+        .expect("single-value direct_listen still parses");
+        assert_eq!(config.private.unwrap().direct_listen, ["127.0.0.1:7451"]);
+    }
+
+    #[test]
+    fn direct_listen_accepts_loopback_and_remote_list() {
+        let config = load_with_private(
+            r#"[private]
+hub_issuer = "conex://hub.test"
+tenant = "private"
+direct_listen = ["127.0.0.1:7451", "192.168.8.228:7451"]
+approved_public_keys = { test = "1111111111111111111111111111111111111111111111111111111111111111" }
+approved_web_origins = []
+allow_remote_direct = true
+"#,
+        )
+        .expect("loopback + LAN list with remote ack parses");
+        assert_eq!(
+            config.private.unwrap().direct_listen,
+            ["127.0.0.1:7451", "192.168.8.228:7451"]
+        );
+    }
+
+    #[test]
+    fn direct_listen_rejects_remote_address_without_ack() {
+        let error = load_with_private(
+            r#"[private]
+hub_issuer = "conex://hub.test"
+tenant = "private"
+direct_listen = ["127.0.0.1:7451", "192.168.8.228:7451"]
+approved_public_keys = { test = "1111111111111111111111111111111111111111111111111111111111111111" }
+approved_web_origins = []
+allow_remote_direct = false
+"#,
+        )
+        .err()
+        .expect("non-loopback entry without the ack is rejected");
+        assert!(error.contains("allow_remote_direct"), "{error}");
+    }
+
+    #[test]
+    fn direct_listen_rejects_empty_bad_and_duplicate_entries() {
+        let empty = load_with_private(
+            r#"[private]
+hub_issuer = "conex://hub.test"
+tenant = "private"
+direct_listen = []
+approved_public_keys = { test = "1111111111111111111111111111111111111111111111111111111111111111" }
+approved_web_origins = []
+allow_remote_direct = false
+"#,
+        )
+        .err()
+        .expect("empty list rejected");
+        assert!(empty.contains("at least one"), "{empty}");
+
+        let bad = load_with_private(
+            r#"[private]
+hub_issuer = "conex://hub.test"
+tenant = "private"
+direct_listen = ["127.0.0.1:7451", "not-a-socket"]
+approved_public_keys = { test = "1111111111111111111111111111111111111111111111111111111111111111" }
+approved_web_origins = []
+allow_remote_direct = false
+"#,
+        )
+        .err()
+        .expect("unparseable address rejected");
+        assert!(bad.contains("not-a-socket"), "{bad}");
+
+        let duplicate = load_with_private(
+            r#"[private]
+hub_issuer = "conex://hub.test"
+tenant = "private"
+direct_listen = ["127.0.0.1:7451", "127.0.0.1:7451"]
+approved_public_keys = { test = "1111111111111111111111111111111111111111111111111111111111111111" }
+approved_web_origins = []
+allow_remote_direct = false
+"#,
+        )
+        .err()
+        .expect("duplicate entries rejected");
+        assert!(duplicate.contains("duplicated"), "{duplicate}");
     }
 }

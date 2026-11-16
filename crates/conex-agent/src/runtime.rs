@@ -748,16 +748,23 @@ pub async fn run_node(config: crate::node_config::NodeConfig) -> Result<(), Stri
             node.record_startup_failure(&app_id, &error);
         }
     }
-    let direct_settings = node.direct_settings();
+    let direct_settings = node.direct_settings()?;
     let (handle, shutdown, task) = node.spawn();
-    let direct = direct_settings.map(|settings| {
-        crate::direct_api::DirectApi::spawn(
+    // Bind every listen address before spawn: a dead address must refuse node
+    // startup instead of silently disabling the only browser-facing entry.
+    let mut direct = Vec::new();
+    for settings in direct_settings {
+        let listener = tokio::net::TcpListener::bind(&settings.listen)
+            .await
+            .map_err(|error| format!("direct entry bind {}: {error}", settings.listen))?;
+        direct.push(crate::direct_api::DirectApi::spawn(
             settings,
-            direct_store,
+            listener,
+            direct_store.clone(),
             handle.clone(),
             shutdown.clone(),
-        )
-    });
+        ));
+    }
     let api = api.serve(handle.clone(), shutdown);
     tokio::pin!(api);
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -774,7 +781,7 @@ pub async fn run_node(config: crate::node_config::NodeConfig) -> Result<(), Stri
         }
     }
     task.await.map_err(|error| error.to_string())?;
-    if let Some(direct) = direct {
+    for direct in direct {
         match direct.await {
             Ok(result) => result?,
             Err(error) => return Err(format!("direct entry task: {error}")),

@@ -56,6 +56,7 @@ pub struct DirectApi {
 impl DirectApi {
     pub fn spawn(
         settings: DirectSettings,
+        listener: tokio::net::TcpListener,
         store: Store,
         node: NodeHandle,
         shutdown: tokio::sync::watch::Receiver<bool>,
@@ -73,9 +74,8 @@ impl DirectApi {
                 .route("/private/tickets", axum::routing::options(ticket_preflight))
                 .route("/wss", axum::routing::get(upgrade_route))
                 .layer(axum::Extension(handle));
-            let listener = tokio::net::TcpListener::bind(&api.settings.listen)
-                .await
-                .map_err(|error| format!("direct entry bind: {error}"))?;
+            // The caller binds before spawn: a dead address must refuse node
+            // startup, not silently disable the direct entry after boot.
             axum::serve(listener, app)
                 .with_graceful_shutdown(async move {
                     let mut shutdown = shutdown;

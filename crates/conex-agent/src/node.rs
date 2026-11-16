@@ -227,18 +227,26 @@ impl Node {
     }
 
     /// Direct-entry settings resolved from the booted node: the verifier and
-    /// epoch are real only after `begin_node_boot`.
-    pub fn direct_settings(&self) -> Option<crate::direct_api::DirectSettings> {
-        let private = self.config.private.as_ref()?;
-        let verifier = crate::runtime::direct_verifier(private, &self.config.node_id).ok()?;
-        Some(crate::direct_api::DirectSettings {
-            node_id: self.config.node_id.clone(),
-            node_epoch: self.epoch.clone(),
-            tenant: private.tenant.clone(),
-            verifier,
-            approved_web_origins: private.approved_web_origins.clone(),
-            listen: private.direct_listen.clone(),
-        })
+    /// epoch are real only after `begin_node_boot`. One entry per configured
+    /// listen address; a verifier failure is a boot error, never a silent
+    /// disappearance of the browser-facing entry.
+    pub fn direct_settings(&self) -> Result<Vec<crate::direct_api::DirectSettings>, String> {
+        let Some(private) = self.config.private.as_ref() else {
+            return Ok(Vec::new());
+        };
+        let verifier = crate::runtime::direct_verifier(private, &self.config.node_id)?;
+        Ok(private
+            .direct_listen
+            .iter()
+            .map(|listen| crate::direct_api::DirectSettings {
+                node_id: self.config.node_id.clone(),
+                node_epoch: self.epoch.clone(),
+                tenant: private.tenant.clone(),
+                verifier: verifier.clone(),
+                approved_web_origins: private.approved_web_origins.clone(),
+                listen: listen.clone(),
+            })
+            .collect())
     }
 
     pub fn record_startup_failure(&mut self, app: &str, error: &conex_sdk::Error) {

@@ -26,12 +26,14 @@ exposure_tenants = []
 # --- Private access (MVP-P5; docs/runbooks/private-network.md) ---
 # Present only when this node verifies hub grants and serves the direct entry.
 # The hub issuer/tenant must match the hub's [private]; public keys are
-# installed here and never fetched from the network. direct_listen stays
-# loopback unless allow_remote_direct is explicitly true (which requires TLS).
+# installed here and never fetched from the network. Any non-loopback
+# direct_listen address additionally requires allow_remote_direct = true and
+# TLS. One address (string) or several (array) both parse; every address is
+# bound at startup and a dead bind refuses node startup.
 # [private]
 # hub_issuer = "conex://hub.example"
 # tenant = "private"
-# direct_listen = "127.0.0.1:7451"
+# direct_listen = ["127.0.0.1:7451", "192.168.8.228:7451"]
 # approved_web_origins = ["https://landing.example.com"]
 # allow_remote_direct = false
 # [private.approved_public_keys]
