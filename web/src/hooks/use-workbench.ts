@@ -28,10 +28,10 @@ import {
 } from "@conex/sdk";
 import { loadNodeAddress, saveNodeAddress } from "@/domain/session";
 
-const CONTRACT_AGENT = "conex.agent";
-const CONTRACT_METRICS = "conex.metrics";
-const CONTRACT_RELATIONS = "conex.relations";
-const CONTRACT_LLM = "conex.llm";
+export const CONTRACT_AGENT = "conex.agent";
+export const CONTRACT_METRICS = "conex.metrics";
+export const CONTRACT_RELATIONS = "conex.relations";
+export const CONTRACT_LLM = "conex.llm";
 
 export interface ModuleTarget {
   instance: DirectoryInstance;
@@ -61,6 +61,13 @@ export interface ChannelInfo {
   detail?: string | undefined;
 }
 
+// hub 中继(/v1)探针结果:无凭据一次探测,按状态码判别,不携带不重试。
+export type GatewayProbe =
+  | { status: "checking" }
+  | { status: "mounted" }
+  | { status: "not-configured" }
+  | { status: "unreachable"; detail: string };
+
 function scopeFor(module: DirectoryModule): GrantScopeBody {
   return {
     spaceId: "private",
@@ -81,7 +88,9 @@ export function useWorkbench(hub: PrivateHubClient) {
   const [directoryError, setDirectoryError] = useState<string | null>(null);
   const [nodeId, setNodeId] = useState<string | null>(null);
   const [address, setAddress] = useState<string>("http://127.0.0.1:7451");
-  const [view, setView] = useState<"conversation" | "servers" | "graph" | "models">("conversation");
+  const [view, setView] = useState<
+    "overview" | "conversation" | "servers" | "graph" | "models"
+  >("overview");
   const [channelInfo, setChannelInfo] = useState<Record<string, ChannelInfo>>({});
 
   const directoryRef = useRef<Directory | null>(null);
@@ -132,6 +141,33 @@ export function useWorkbench(hub: PrivateHubClient) {
     [nodeId],
   );
 
+  // --- hub 中继探针（总览）:无凭据探测 /v1 路由是否存在 ------------------
+  // 401 = 路由挂载且等待 API key;404 = hub 未配置 [llm_gateway]（或非 P1
+  // 形态）。探针不携带凭据、不重试——每次进入总览时测一次，如实呈现。
+  const [gateway, setGateway] = useState<GatewayProbe>({ status: "checking" });
+  useEffect(() => {
+    if (view !== "overview") return;
+    let stopped = false;
+    setGateway({ status: "checking" });
+    fetch("/v1/models")
+      .then((response) => {
+        if (stopped) return;
+        if (response.status === 401) setGateway({ status: "mounted" });
+        else if (response.status === 404) setGateway({ status: "not-configured" });
+        else setGateway({ status: "unreachable", detail: `HTTP ${response.status}` });
+      })
+      .catch((cause: unknown) => {
+        if (stopped) return;
+        setGateway({
+          status: "unreachable",
+          detail: cause instanceof Error ? cause.message : String(cause),
+        });
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [view]);
+
   // --- 直连通道：按契约一条，grant 永远用最新目录里的代际 -----------------
   const ensureChannel = useCallback(
     (contractId: string): NodeDirectClient => {
@@ -161,14 +197,46 @@ export function useWorkbench(hub: PrivateHubClient) {
   );
 
   // 地址或节点变化：关闭旧通道，让下一次调用按新地址重建。
+  // 旧地址下的错误也一并作废——错误属于它发生时的那个地址，换了地址再显示
+  // 它，就是拿旧结论冒充现状（地址填错→改对→连上，页面却仍挂着旧报错）。
   useEffect(() => {
     const channels = channelsRef.current;
     return () => {
       for (const channel of channels.values()) channel.close();
       channels.clear();
       setChannelInfo({});
+      setLoadError(null);
     };
   }, [nodeId, address]);
+
+  // --- 直连自检（总览）：显式建立 agent 通道并如实呈现本次结果 -----------
+  // 失败时 SDK 已把完整 detail 经 onState 写入 channelInfo；这里只负责等待
+  // 与超时，让「测试连接」是用户可按的诊断动作，而不是藏在调用路径里的副作用。
+  const [testing, setTesting] = useState(false);
+  const testConnection = useCallback(async () => {
+    if (testing || !nodeId) return;
+    setTesting(true);
+    try {
+      const channel = ensureChannel(CONTRACT_AGENT);
+      if (channel.state !== "ready") {
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("连接超时（10 秒）")), 10_000);
+          channel.connect().then(
+            () => {
+              clearTimeout(timer);
+              resolve();
+            },
+            (cause: unknown) => {
+              clearTimeout(timer);
+              reject(cause instanceof Error ? cause : new Error(String(cause)));
+            },
+          );
+        });
+      }
+    } finally {
+      setTesting(false);
+    }
+  }, [ensureChannel, testing, nodeId]);
 
   const invokeModule = useCallback(
     async (contractId: string, method: string, argument: unknown): Promise<unknown> => {
@@ -502,6 +570,9 @@ export function useWorkbench(hub: PrivateHubClient) {
     address,
     updateAddress,
     channelInfo,
+    gateway,
+    testing,
+    testConnection,
     view,
     setView,
     follower,

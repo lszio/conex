@@ -1,8 +1,9 @@
-// 工作台壳：顶部是会话/服务器/图谱三个真实视图的切换与连接状态；私有部署
-// 没有"演示数据"可填空——每块区域要么有真实数据，要么说清为什么没有。
+// 工作台壳：顶部是总览/会话/服务器/模型服务/图谱的视图切换与连接状态；私有
+// 部署没有"演示数据"可填空——每块区域要么有真实数据，要么说清为什么没有。
 
 import { Badge } from "@/components/ui/card";
 import { ConversationView } from "@/views/conversation-view";
+import { OverviewView } from "@/views/overview-view";
 import { ServersView } from "@/views/servers-view";
 import { GraphView } from "@/views/graph-view";
 import { ModelsView } from "@/views/models-view";
@@ -10,6 +11,7 @@ import { useWorkbench } from "@/hooks/use-workbench";
 import type { PrivateHubClient } from "@conex/sdk";
 
 const VIEWS = [
+  ["overview", "总览"],
   ["conversation", "会话"],
   ["servers", "服务器"],
   ["models", "模型服务"],
@@ -102,6 +104,7 @@ export function WorkbenchView({ hub }: { hub: PrivateHubClient }) {
       ) : null}
 
       <main>
+        {bench.view === "overview" ? <OverviewView bench={bench} /> : null}
         {bench.view === "conversation" ? <ConversationView bench={bench} /> : null}
         {bench.view === "servers" ? <ServersView bench={bench} /> : null}
         {bench.view === "models" ? <ModelsView bench={bench} /> : null}
