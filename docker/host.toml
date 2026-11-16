@@ -14,6 +14,10 @@
 listen = "0.0.0.0:8787"
 allow_plaintext_bind = true
 
+# 发布链路协商超时上限（P10）：LLM 调用普遍超过缺省 8s；两端配置取小，
+# 逐调用预算仍由调用方携带并受此上限约束（设计增补 §5）。
+wss_link_timeout_ms = 300000
+
 audience = "conex.lszio.space"
 host_origin = "conex://conex.lszio.space"
 web_origin = "https://conex.lszio.space"
@@ -185,6 +189,50 @@ input_schema = "conex.TagsDeleteInput"
 output_schema = "conex.TagsDeleteResult"
 action = "tags.delete"
 execution = "non_replayable"
+
+# P10 LLM 提供者中继（设计增补 §5 + 运行手册 §4）。发布/消费批准的
+# provider_endpoint_id 必须等于节点侧派生值 {endpoint_prefix}-{app_id}-
+# {module}（node.rs publication.module()）：home-workbench-llm；integration_id
+# 必须与节点 [publication].integration_id 一致（本部署为 "local"）。
+[[capabilities.contracts]]
+contract_id = "conex.llm"
+[[capabilities.contracts.methods]]
+name = "llm/providers/list"
+input_schema = "conex.LlmProvidersListInput"
+output_schema = "conex.LlmProvidersListResult"
+action = "llm.providers.list"
+execution = "read_only"
+[[capabilities.contracts.methods]]
+name = "llm/chat"
+input_schema = "conex.LlmChatInput"
+output_schema = "conex.LlmChatResult"
+action = "llm.chat"
+execution = "non_replayable"
+
+[[capabilities.publish]]
+node_id = "home-node"
+space_id = "private"
+integration_id = "local"
+provider_endpoint_id = "home-workbench-llm"
+contract_id = "conex.llm"
+
+[[capabilities.consume]]
+principal_id = "owner"
+space_id = "private"
+provider_endpoint_id = "home-workbench-llm"
+contract_id = "conex.llm"
+methods = ["llm/providers/list", "llm/chat"]
+
+[llm_gateway]
+space_id = "private"
+provider_endpoint_id = "home-workbench-llm"
+timeout_ms = 180000
+max_concurrent_per_key = 4
+# 明文只存一次（~/.conex/home-node/llm-keys.txt，0600），这里只放 sha256；
+# 撤销 = 删除对应 keys 行并重启 hub。
+keys = [
+  { name = "primary", token_hash = "9abadd9fcf104ba3af0af2fbabec6049e1dc91396a7626ec41de5568a3c3e5af" },
+]
 
 [private]
 issuer = "conex://conex.lszio.space"
