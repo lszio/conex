@@ -42,6 +42,7 @@ conex 的文档按「规范 / 契约 / 证据 / 操作」分层，每类有明�
 | MVP-P7 Web 工作台 | [P7](verification/web-p7.md)（真实 Chrome 11/11） |
 | S1 模块消费主体 / 统一审计汇 | [证据页](verification/s1-module-principals.md) |
 | MVP-P10 LLM 中继地基（契约 + 节点模块 + hub 网关 + 模型服务视图） | `cargo xtask e2e --suite private-llm`；证据页待两机 live 后落盘 |
+| 直连入口多地址 / 工作台总览 / hub 网关部署配置（2026-11-15） | [验证记录](verification/direct-entry-overview.md) |
 | 协议探针（OMP/Codex 安装版本实调） | [探针记录](verification/agent-protocol-probes.md) |
 
 线上部署形态与操作见 [私有 MVP 运行手册](runbooks/private-mvp.md)；其余操作入口：

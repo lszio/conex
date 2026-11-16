@@ -16,8 +16,8 @@
 
 - hub 不落对话正文（全部私有模块 direct-only），只持有目录/授权/撤权。
 - 节点主动 WSS 出站，无需入站端口；浏览器经 hub 登录、取 grant，然后**直连节点**。直连地址按 nodeId 记忆在工作台"节点地址"输入框：
-  - **同机浏览器**（浏览器与节点同一台 Mac）：`http://127.0.0.1:7451`。
-  - **跨机/公网浏览器**（2026-11-12 起支持）：节点 `direct_listen` 已放开到内网网卡 `192.168.8.228:7451` + `allow_remote_direct = true`（`node_config.rs` 校验非 loopback 必须带此开关；TLS 由家中公网反代在子域上终结——与 hub 的明文监听+Dokploy 反代终结 TLS 同一模式）。家中反代加一条 `conex-node.lszio.space → http://192.168.8.228:7451`（须支持 WebSocket 升级，现有入口已验证支持），工作台"节点地址"填 `https://conex-node.lszio.space` 即可。路由器建议为 Mac 固定 DHCP 保留 `192.168.8.228`，地址一变监听会 fail-fast。
+  - **同机浏览器**（浏览器与节点同一台 Mac）：`http://127.0.0.1:7451`（2026-11-15 起 `direct_listen` 支持多地址：字符串或数组，loopback 与内网网卡同时监听；任一地址 bind 失败节点拒绝启动——bind 不再藏在 task 里静默吞掉）。
+  - **跨机/公网浏览器**（2026-11-12 起支持）：节点 `direct_listen` 数组含内网网卡 `192.168.8.228:7451` + `allow_remote_direct = true`（`node_config.rs` 校验任何非 loopback 地址都必须带此开关；TLS 由家中公网反代在子域上终结——与 hub 的明文监听+Dokploy 反代终结 TLS 同一模式）。家中反代加一条 `conex-node.lszio.space → http://192.168.8.228:7451`（须支持 WebSocket 升级，现有入口已验证支持），工作台"节点地址"填 `https://conex-node.lszio.space` 即可。路由器建议为 Mac 固定 DHCP 保留 `192.168.8.228`，地址一变监听会 fail-fast。**2026-11-15 现状：该子域证书链验证失败（curl: unable to get local issuer certificate，且本机 DNS 经 fake-IP 代理有干扰），须在家庭反代侧复核修复；失败详情可在工作台总览"测试连接"查看。**
 
 ## 1. hub（Dokploy）
 
@@ -63,7 +63,8 @@ curl -s -o /dev/null -w '%{http_code}\n' https://conex.lszio.space/private/direc
 
 - 发布凭据经 `CONEX_NODE_TOKEN` 环境变量注入（hub 端只存其 sha256）。
 - Agent 工作区是 `~/conex-workspace`；模型为 `deepseek/deepseek-flash`（本机 `omp` 环境授权，凭据不离开节点）。
-- 直连入口 `192.168.8.228:7451`（内网网卡明文，`allow_remote_direct = true`；公网 TLS 由家中反代子域终结，同机浏览器仍可用 `127.0.0.1:7451`）。
+- LLM provider（P10）：`node.toml [llm]` 首实例 omniroute **待填**——`base_url` 与 `omniroute-api-key.txt`（0600）须**一起**启用（`file:` 凭据在应用包解析期校验，key 文件缺失会让整个应用包拒绝启动，agent/metrics/relations 一起消失）；填好后模块真实探活，填之前 provider 如实报 unreachable。hub 侧网关 key 明文在 `~/.conex/home-node/llm-keys.txt`（0600）。
+- 直连入口多地址监听：`127.0.0.1:7451`（同机）+ `192.168.8.228:7451`（内网网卡明文，`allow_remote_direct = true`；公网 TLS 由家中反代子域终结）。所有地址在节点启动时绑定，任一失败拒绝启动。
 - 节点重启 = 新 epoch：所有旧 grant 失效（预期），浏览器刷新页面即恢复。
 
 节点健康：
@@ -87,6 +88,8 @@ echo node/snapshot | 私有 socket ~/.conex/home-node/data/operator.sock  # 实�
 
 节点把 OpenAI 兼容上游（首实例 omniroute）发布为 `conex.llm` 能力（relay-allowed），hub 经既有转发路径暴露 `/v1/models` 与 `/v1/chat/completions`；外部任意 OpenAI 兼容客户端配 `base_url = https://conex.lszio.space/v1` + API key 即可调用家里模型。流式为整段单帧 + 终帧 + `[DONE]`（中继上结果已完整到达，不伪装增量）。
 
+> **2026-11-15 部署推进**：hub 侧配置已按本节落到 `docker/host.toml`（`wss_link_timeout_ms = 300000`、conex.llm 契约、publish/consume 批准、`[llm_gateway]`，key 明文在 `~/.conex/home-node/llm-keys.txt`，0600）；本地以路径改写副本实启 hub 验证 `/v1/models` 无凭据 → 401（路由挂载，负路径正确），并新增 `crates/conex-host/tests/deploy_config.rs` 把该文件钉在当前 schema 上防漂移。**待 push dev 触发 Dokploy 上线；上线前 `/v1/models` 仍 404。** 与本文早先示例不同的两个线上事实：① publish/consume 的 `integration_id` 必须与节点 `[publication].integration_id` **完全一致**——本部署是 `local`（下面示例中的 `local-apps` 只是 e2e fixture 的取值）；② endpoint id 派生自 `{endpoint_prefix}-{app_id}-{module}`（node.rs `publication.module()`），本部署 = `home-workbench-llm`（app_id 是 application.toml 的 `workbench`）。本轮验证证据见 [direct-entry-overview 验证记录](../verification/direct-entry-overview.md)。
+
 hub `host.toml` 增补（全部为管理员批准项，缺一不可）：
 
 ```toml
@@ -108,10 +111,11 @@ action = "llm.chat"
 execution = "non_replayable"
 
 # node_id 填节点发布链路的 principal（hub [[tokens]] 里的 principal_id），不是节点 ULID。
+# integration_id 必须与节点 [publication].integration_id 完全一致（本部署为 local；e2e fixture 为 local-apps）。
 [[capabilities.publish]]
 node_id = "<node-link-principal>"
 space_id = "private"
-integration_id = "local-apps"
+integration_id = "<node-publication-integration-id>"
 provider_endpoint_id = "<endpoint-prefix>-<app-id>-llm"
 contract_id = "conex.llm"
 
@@ -163,7 +167,7 @@ permissions = ["llm.providers.list", "llm.chat"]
 exports = [{ contract_id = "conex.llm", strategy = "relay-allowed" }]
 ```
 
-签发 key：本地生成强随机串 → `printf %s "<key>" | sha256sum` → 哈希填入 `keys` → 明文交给调用方一次。撤销 = 从配置移除该 key 并重启 hub。网关负路径行为：无/错 key → 401；key 未授权该模型 → 403；模型未发布 → 400；节点离线 → 503；生成中断 → 502（结果未知，不自动重试）。
+签发 key：本地生成强随机串 → `printf %s "<key>" | sha256sum` → 哈希填入 `keys` → 明文交给调用方一次。撤销 = 从配置移除该 key 并重启 hub。本部署 primary key 明文在 `~/.conex/home-node/llm-keys.txt`（0600，2026-11-15 签发）。网关负路径行为：无/错 key → 401；key 未授权该模型 → 403；模型未发布 → 400；节点离线 → 503；生成中断 → 502（结果未知，不自动重试）。
 
 验收：`cargo xtask e2e --suite private-llm`（真实 hub + 真实节点 + fixture 上游，L01–L04 可自动化部分）。真实 omniroute 接入与两机公网 live（L05–L07）待执行；反代需确认 SSE 不被缓冲（`stream:true` 响应为 text/event-stream）。
 
