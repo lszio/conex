@@ -41,6 +41,9 @@ pub struct BuiltHost {
     pub p1_provides: Vec<String>,
     pub private: Option<Arc<crate::private_access::PrivateAccess>>,
     pub llm_gateway: Option<Arc<crate::llm_gateway::LlmGateway>>,
+    /// 连接生命周期累计计数单源(刀12)。进程生命周期累计,重启清零是明确
+    /// 语义(无持久化);在线数不在此——仍在 ClientRegistry。
+    pub connection_stats: Arc<crate::connection_stats::ConnectionStats>,
 }
 
 pub const P1_PROVIDES: &[&str] = &[
@@ -260,7 +263,11 @@ pub fn build(config: &HostConfig) -> Result<BuiltHost, CallError> {
     };
     // One client registry per process: the broker lists and addresses, the
     // WSS loop registers writers and reads pongs, both hold the same Arc.
-    let clients = Arc::new(crate::clients::ClientRegistry::new());
+    // 刀12:连接累计计数单源与 registry 同进程共建;registry 只承载在线数,
+    // 累计值(accepted/closed/hello/共享)经 ConnectionStats 单源读出。
+    let connection_stats = Arc::new(crate::connection_stats::ConnectionStats::new());
+    let clients =
+        Arc::new(crate::clients::ClientRegistry::new().with_stats(connection_stats.clone()));
     // S1 static approvals validate at config load against the preinstalled
     // contract registry; unknown/undeclared approvals are denied. The broker
     // (and thus module dispatch) only exists with P1 backends, so a
@@ -349,6 +356,7 @@ pub fn build(config: &HostConfig) -> Result<BuiltHost, CallError> {
             calls: call_router.clone(),
             state: state_relay.clone(),
             private: private.clone(),
+            connection_stats: Some(connection_stats.clone()),
         };
         Some(Arc::new(Broker::new(host.clone(), deps)))
     } else {
@@ -430,6 +438,7 @@ pub fn build(config: &HostConfig) -> Result<BuiltHost, CallError> {
         p1_provides,
         private,
         llm_gateway,
+        connection_stats,
     })
 }
 
@@ -482,12 +491,14 @@ pub fn build_router(config: &HostConfig) -> Result<Router, CallError> {
                     "share scene reclaimed blocks left by a previous run"
                 );
             }
-            Arc::new(crate::share::ShareStore::backed(
-                blocks,
-                config.share_limits(),
-            ))
+            Arc::new(
+                crate::share::ShareStore::backed(blocks, config.share_limits())
+                    .with_stats(built.connection_stats.clone()),
+            )
         }
-        None => Arc::new(crate::share::ShareStore::new()),
+        None => {
+            Arc::new(crate::share::ShareStore::new().with_stats(built.connection_stats.clone()))
+        }
     };
     let sweep_shares = shares.clone();
     let sweep_clients = built.clients.clone();
@@ -525,6 +536,7 @@ pub fn build_router(config: &HostConfig) -> Result<Router, CallError> {
         ui_links,
         clients: built.clients.clone(),
         shares,
+        connection_stats: built.connection_stats.clone(),
         private: built.private.clone(),
         llm_gateway: built.llm_gateway.clone(),
         wss_limits: conex_core::Limits {

@@ -149,6 +149,7 @@ fn broker(registry: Option<Arc<ModuleRegistry>>) -> Arc<Broker> {
                 .map(|registry| conex_host::capability::CallRouter::new(registry.clone())),
             state: None,
             private: None,
+            connection_stats: None,
         },
     ))
 }

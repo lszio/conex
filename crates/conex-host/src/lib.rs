@@ -10,6 +10,7 @@ pub mod capability;
 pub mod catalog;
 pub mod clients;
 pub mod config;
+pub mod connection_stats;
 pub mod content_http;
 pub mod credentials;
 pub mod grants;

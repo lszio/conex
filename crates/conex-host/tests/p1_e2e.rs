@@ -84,6 +84,7 @@ async fn make_broker(
         calls: None,
         state: None,
         private: None,
+        connection_stats: None,
     };
     Arc::new(Broker::new(host, deps))
 }

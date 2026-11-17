@@ -762,6 +762,45 @@ pub async fn private_directory(
     (StatusCode::OK, axum::Json(private.directory())).into_response()
 }
 
+/// `GET /private/connections`: the connection stats projection (刀12). Same
+/// authentication shape as `/private/directory`: private web session cookie,
+/// read-only, no CSRF. The online count is read from the client registry —
+/// the same single source `client/status` uses — and the cumulative counters
+/// come from the one `ConnectionStats`. Every number crosses as a decimal
+/// string, matching every other counter on this wire.
+///
+/// **Restart clears the totals by design**: they count one process's life and
+/// the page says so; nothing here is persisted.
+pub async fn private_connections(
+    axum::extract::Extension(state): axum::extract::Extension<Arc<crate::http::HttpState>>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(private) = state.private.as_ref() else {
+        return not_found();
+    };
+    let web = match private.web() {
+        Ok(web) => web,
+        Err(error) => return crate::web_auth::error_response(error),
+    };
+    if let Err(error) = web.session_from_headers(&headers) {
+        return crate::web_auth::error_response(error);
+    }
+    let stats = state.connection_stats.snapshot();
+    (
+        StatusCode::OK,
+        axum::Json(json!({
+            "clientsOnline": state.clients.online_count().to_string(),
+            "connectionsAcceptedTotal": stats.accepted_total.to_string(),
+            "connectionsClosedTotal": stats.closed_total.to_string(),
+            "helloRoundTripsTotal": stats.hello_round_trips_total.to_string(),
+            "filesSharedTotal": stats.files_shared_total.to_string(),
+            "bytesSharedTotal": stats.bytes_shared_total.to_string(),
+            "sampledAtMs": now_ms().to_string(),
+        })),
+    )
+        .into_response()
+}
+
 /// `access/revocations/sync`: paged, revision-keyed. A page is at most 128
 /// items and 196608 bytes; a gap means the node must resnapshot from zero.
 pub async fn access_revocations_sync(

@@ -167,6 +167,7 @@ fn broker_with_state(registry: Arc<ModuleRegistry>, relay: Arc<StateRelay>) -> A
             calls: None,
             state: Some(relay),
             private: None,
+            connection_stats: None,
         },
     ))
 }

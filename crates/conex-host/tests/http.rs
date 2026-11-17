@@ -174,6 +174,7 @@ impl HttpFixture {
                 web_auth: None,
                 ui_links: Arc::new(conex_host::ui_links::UiLinkRegistry::new()),
                 shares: Arc::new(conex_host::share::ShareStore::new()),
+                connection_stats: Arc::new(conex_host::connection_stats::ConnectionStats::new()),
                 private: None,
                 llm_gateway: None,
                 wss_limits: conex_core::Limits::default(),

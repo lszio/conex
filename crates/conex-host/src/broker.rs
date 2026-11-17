@@ -156,6 +156,9 @@ pub struct BrokerDeps {
     pub state: Option<Arc<crate::capability::StateRelay>>,
     /// P5 私有入口控制方法（access/*）。`None` 时 access/* 不可用。
     pub private: Option<Arc<crate::private_access::PrivateAccess>>,
+    /// 连接生命周期累计计数单源（刀12）。`None` 时 `client/status` 的累计
+    /// 字段如实报 0——计数器缺位不是伪造数字的理由。
+    pub connection_stats: Option<Arc<crate::connection_stats::ConnectionStats>>,
 }
 
 pub struct Broker {
@@ -625,9 +628,22 @@ impl Broker {
                 // individual row, name or file is projected here, so it leaks
                 // nothing a group-scoped `client/list` would not.
                 let groups = registry.group_status();
+                // 刀12:进程生命周期累计计数,单一来源 ConnectionStats。uint64
+                // 过 JSON 面一律十进制字符串,与本方法既有字段一致。
+                let stats = self
+                    .deps
+                    .connection_stats
+                    .as_ref()
+                    .map(|stats| stats.snapshot())
+                    .unwrap_or_default();
                 Ok(json!({
                     "clientsOnline": registry.online_count().to_string(),
                     "groupsOnline": groups.len().to_string(),
+                    "connectionsAcceptedTotal": stats.accepted_total.to_string(),
+                    "connectionsClosedTotal": stats.closed_total.to_string(),
+                    "helloRoundTripsTotal": stats.hello_round_trips_total.to_string(),
+                    "filesSharedTotal": stats.files_shared_total.to_string(),
+                    "bytesSharedTotal": stats.bytes_shared_total.to_string(),
                     "groups": groups
                         .iter()
                         .map(|group| json!({

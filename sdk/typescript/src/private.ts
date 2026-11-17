@@ -67,6 +67,19 @@ export interface Directory {
   nodes: DirectoryNode[];
 }
 
+/** `GET /private/connections` 的读数(刀12)。全部数字以十进制字符串过 wire,
+ * 与本协议其余计数一致;`clientsOnline` 读 ClientRegistry(在线数的唯一单源),
+ * 累计项读 ConnectionStats 单源——进程重启即清零,是明确语义,无持久化。 */
+export interface ConnectionStatsSnapshot {
+  clientsOnline: string;
+  connectionsAcceptedTotal: string;
+  connectionsClosedTotal: string;
+  helloRoundTripsTotal: string;
+  filesSharedTotal: string;
+  bytesSharedTotal: string;
+  sampledAtMs: string;
+}
+
 export interface GrantScopeBody {
   spaceId: string;
   providerEndpointId: string;
@@ -201,6 +214,38 @@ export class PrivateHubClient {
       throw directError("directory response is malformed", ErrorCode.ERROR_CODE_INTERNAL, "never");
     }
     return body as unknown as Directory;
+  }
+
+  /** 连接统计只读投影(刀12):在线数 + 进程生命周期累计计数。与 directory
+   * 同一认证形状(cookie 会话,只读 GET,无 CSRF);404 表示非私有部署,
+   * 401 表示会话失效——错误原样抛出,由调用方如实显示。 */
+  async connections(): Promise<ConnectionStatsSnapshot> {
+    const response = await this.fetchImpl(this.url("/private/connections"), {
+      credentials: "include",
+      redirect: "error",
+    });
+    if (!response.ok) throw await readError(response);
+    const body = (await response.json()) as unknown;
+    const required = [
+      "clientsOnline",
+      "connectionsAcceptedTotal",
+      "connectionsClosedTotal",
+      "helloRoundTripsTotal",
+      "filesSharedTotal",
+      "bytesSharedTotal",
+      "sampledAtMs",
+    ] as const;
+    if (
+      !isRecord(body) ||
+      required.some((field) => typeof body[field] !== "string")
+    ) {
+      throw directError(
+        "connections response is malformed",
+        ErrorCode.ERROR_CODE_INTERNAL,
+        "never",
+      );
+    }
+    return body as unknown as ConnectionStatsSnapshot;
   }
 
   /** 账号路由 A：是否已存在本地管理员账号（登录页据此选表单）。 */

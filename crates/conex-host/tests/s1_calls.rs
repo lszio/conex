@@ -212,6 +212,7 @@ fn broker_with_audit(
             calls,
             state: None,
             private: None,
+            connection_stats: None,
         },
     ))
 }

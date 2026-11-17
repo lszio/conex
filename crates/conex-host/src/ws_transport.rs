@@ -73,6 +73,9 @@ pub struct WssState {
     pub clients: Option<Arc<crate::clients::ClientRegistry>>,
     /// Group-scoped file sharing; used to drop a link's files on disconnect.
     pub shares: Option<Arc<crate::share::ShareStore>>,
+    /// 连接生命周期累计计数(刀12)。`None` 时(如部分测试直构 WssState)该
+    /// 链路不计数;HTTP 入口的真实链路一律有值。
+    pub connection_stats: Option<Arc<crate::connection_stats::ConnectionStats>>,
     /// `Sec-WebSocket-Protocol`-free client metadata the page declares; shown
     /// in the list as a hint and never trusted for access.
     pub user_agent: String,
@@ -104,6 +107,7 @@ impl WssState {
             ui_link_id: None,
             clients: None,
             shares: None,
+            connection_stats: None,
             user_agent: String::new(),
         }
     }
@@ -353,6 +357,7 @@ pub async fn ws_handler_with_state(
     wss_state.ui_links = ui_links_ref.clone();
     wss_state.clients = Some(state.clients.clone());
     wss_state.shares = Some(state.shares.clone());
+    wss_state.connection_stats = Some(state.connection_stats.clone());
     if let (Some(session), Some(link_id)) = (web_session.as_ref(), ticket_link_id.as_ref()) {
         wss_state.ui_link_id = Some(link_id.clone());
         // A client exists as soon as its link is minted so it can be listed;
@@ -587,6 +592,8 @@ async fn handle_connection(socket: WebSocket, state: Arc<WssState>) {
     let business_profile = match handshake_result {
         Ok(profile) => profile,
         Err(error) => {
+            // 握手未完成的 socket 从未成为连接:不计 accepted,也不计 closed
+            // (刀12 语义,测试钉住 accepted/closed 不因失败握手出现负差值)。
             let _ = sender
                 .send(Message::Text(bootstrap_error_frame(error).into()))
                 .await;
@@ -594,6 +601,11 @@ async fn handle_connection(socket: WebSocket, state: Arc<WssState>) {
             return;
         }
     };
+    // 刀12:唯一 accepted 计数点——握手完成即接受。本函数此后没有第二个
+    // 提前返回,函数尾的 closed 计数因此与 accepted 严格一一对应。
+    if let Some(stats) = state.connection_stats.as_ref() {
+        stats.record_accepted();
+    }
     // 业务帧回包统一按协商档位编码；分派流水线对 JSON/protobuf 无感。
     let codec = WireCodec::of_profile(business_profile);
     let limits = handshake.limits();
@@ -1030,6 +1042,11 @@ async fn handle_connection(socket: WebSocket, state: Arc<WssState>) {
             }
         }
         clients.remove(link_id);
+    }
+    // 刀12:唯一 closed 计数点。能走到这里的链路必然已经 accepted(上方
+    // 握手失败路径是唯一的提前返回),所以 accepted/closed 永不负差。
+    if let Some(stats) = state.connection_stats.as_ref() {
+        stats.record_closed();
     }
 }
 

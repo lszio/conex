@@ -225,6 +225,9 @@ pub struct ShareStore {
     /// unavailable rather than silently falling back to a second engine.
     blocks: Option<ShareBlocks>,
     limits: ShareLimits,
+    /// Process-level connection counters, when the host wired them in. Only
+    /// observes committed items; live per-group totals stay in `Inner`.
+    stats: Option<Arc<crate::connection_stats::ConnectionStats>>,
 }
 
 /// What a caller needs to offer an item: who it is, and how big.
@@ -262,7 +265,15 @@ impl ShareStore {
             inner: Arc::new(Mutex::new(Inner::default())),
             blocks,
             limits,
+            stats: None,
         }
+    }
+
+    /// Attach the process-level counters so a committed item is counted at the
+    /// one commit point every share path goes through (`admit`).
+    pub fn with_stats(mut self, stats: Arc<crate::connection_stats::ConnectionStats>) -> Self {
+        self.stats = Some(stats);
+        self
     }
 
     /// The scene's ceilings, reported to the page with every listing.
@@ -363,6 +374,11 @@ impl ShareStore {
             .or_default()
             .push(file.id.clone());
         inner.files.insert(file.id.clone(), file.clone());
+        // The process-lifetime share total lives in the connection stats;
+        // this is the single hook because admit is the single commit point.
+        if let Some(stats) = self.stats.as_ref() {
+            stats.record_shared(size);
+        }
         Ok(file)
     }
 
@@ -945,5 +961,20 @@ mod tests {
         assert_eq!(store.owner_totals("b"), (1, 4));
         let totals = store.group_totals();
         assert_eq!(totals.get("team-a"), Some(&(2, 104)));
+    }
+
+    #[test]
+    fn a_committed_item_counts_once_in_the_attached_stats() {
+        // 刀12:admit 是共享累计的唯一挂点;只有成功提交才计数,配额拒绝不计。
+        let stats = Arc::new(crate::connection_stats::ConnectionStats::new());
+        let store = store().with_stats(stats.clone());
+        store
+            .admit("root", &offer("a", "team-a", "one.txt"))
+            .expect("admit");
+        let mut refused = offer("a", "team-a", "too-big.bin");
+        refused.size_bytes = limits().max_file_bytes + 1;
+        assert!(store.admit("root", &refused).is_err(), "quota refusal");
+        assert_eq!(stats.files_shared_total(), 1, "a refusal is not a share");
+        assert_eq!(stats.bytes_shared_total(), 4);
     }
 }

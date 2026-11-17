@@ -295,11 +295,22 @@ pub struct GroupStatus {
 pub struct ClientRegistry {
     by_link: Arc<Mutex<HashMap<String, Arc<Mutex<ClientState>>>>>,
     in_flight: Arc<AtomicU64>,
+    /// Process-level connection counters, when the host wired them in. The
+    /// registry stays the only source for the *online* count; the stats only
+    /// observe completed round trips.
+    stats: Option<Arc<crate::connection_stats::ConnectionStats>>,
 }
 
 impl ClientRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Attach the process-level counters so a completed hello is counted at
+    /// the one place it is already measured.
+    pub fn with_stats(mut self, stats: Arc<crate::connection_stats::ConnectionStats>) -> Self {
+        self.stats = Some(stats);
+        self
     }
 
     /// Create a link's entry. The link exists (and is listed) before the WSS
@@ -529,6 +540,13 @@ impl ClientRegistry {
                     state.entry.round_trip_total_ms.saturating_add(millis);
                 state.entry.round_trips += 1;
             }
+        }
+        drop(guard);
+        // The process-lifetime hello total lives in the connection stats; this
+        // is the single hook because this is the single place a completed trip
+        // is already measured.
+        if let Some(stats) = self.stats.as_ref() {
+            stats.record_hello_round_trip();
         }
     }
 
@@ -1039,6 +1057,20 @@ mod tests {
         // every ungrouped visitor and every group named "".
         assert_ne!(group_key(""), group_key("team-a"));
         assert_eq!(group_key("").len(), 16);
+    }
+
+    #[test]
+    fn a_completed_round_trip_counts_once_in_the_attached_stats() {
+        // 刀12:record_round_trip 是 hello 累计的唯一挂点;一次完成 = 计一次,
+        // 即使两端都在线(往返是按对归属的一个事件,不是按端)。
+        let stats = Arc::new(crate::connection_stats::ConnectionStats::new());
+        let registry = ClientRegistry::new().with_stats(stats.clone());
+        registry.record_round_trip("link-a", "link-b", 7);
+        registry.record_round_trip("link-a", "link-b", 3);
+        assert_eq!(stats.hello_round_trips_total(), 2);
+        // A registry without attached stats still records per-link state.
+        let bare = ClientRegistry::new();
+        bare.record_round_trip("link-a", "link-b", 5);
     }
 
     #[tokio::test]

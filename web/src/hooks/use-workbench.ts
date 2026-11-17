@@ -14,11 +14,13 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 
 import {
   AgentClient,
+  ConexWsClient,
   EventFollower,
   NodeDirectClient,
   mintUlid,
   type AgentEventTransport,
   type AgentInvokeTransport,
+  type ConnectionStatsSnapshot,
   type Directory,
   type DirectoryInstance,
   type DirectoryModule,
@@ -26,7 +28,7 @@ import {
   type GrantScopeBody,
   type PrivateHubClient,
 } from "@conex/sdk";
-import { loadNodeAddress, saveNodeAddress } from "@/domain/session";
+import { loadNodeAddress, restoreCsrf, saveNodeAddress } from "@/domain/session";
 
 export const CONTRACT_AGENT = "conex.agent";
 export const CONTRACT_METRICS = "conex.metrics";
@@ -60,6 +62,9 @@ export interface ChannelInfo {
   state: WorkbenchStatus;
   detail?: string | undefined;
 }
+
+/** 本标签页到 hub 的 client 链路状态(刀12)。 */
+export type HubLinkState = "idle" | "connecting" | "ready" | "error";
 
 // hub 中继(/v1)探针结果:无凭据一次探测,按状态码判别,不携带不重试。
 export type GatewayProbe =
@@ -125,6 +130,79 @@ export function useWorkbench(hub: PrivateHubClient) {
     return () => {
       stopped = true;
       clearInterval(timer);
+    };
+  }, [hub]);
+
+  // --- 连接统计轮询（刀12）：与目录同节奏，失败如实显示不静默 ------------
+  // 数据全部来自 hub 的单一来源 /private/connections（在线数读 ClientRegistry,
+  // 累计项读 ConnectionStats）;进程重启后累计清零是明确语义,卡片有说明。
+  const [connections, setConnections] = useState<ConnectionStatsSnapshot | null>(null);
+  const [connectionsError, setConnectionsError] = useState<string | null>(null);
+  useEffect(() => {
+    let stopped = false;
+    const refresh = async () => {
+      try {
+        const next = await hub.connections();
+        if (stopped) return;
+        setConnections(next);
+        setConnectionsError(null);
+      } catch (cause) {
+        if (stopped) return;
+        setConnectionsError(cause instanceof Error ? cause.message : String(cause));
+      }
+    };
+    void refresh();
+    const timer = setInterval(refresh, 10_000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [hub]);
+
+  // --- hub client 链路（每标签页一条，刀12）------------------------------
+  // 工作台标签页与登录页访客一样在 hub 注册为一条 ui 链路：票据按标签页铸造,
+  // 同 cookie 两个标签就是两条链路(host 的一贯语义)。没有这条链,连接卡的
+  // 在线数在私有部署里永远是 0——计数必须来自真实存在的链路,而不是构造数字。
+  // 失败不静默：状态与完整 detail 如实保存;SDK 自带退避重连。
+  const [hubLink, setHubLink] = useState<{ state: HubLinkState; detail?: string }>({
+    state: "idle",
+  });
+  useEffect(() => {
+    // 页面重载后 csrf 从 localStorage 恢复(登录时由 saveCsrf 写入);票据
+    // 请求带不了它就会 401,那种失败会在 hubLink 状态里如实可见。
+    restoreCsrf(hub);
+    const client = new ConexWsClient({
+      origin: location.origin,
+      csrfToken: hub.csrf ?? undefined,
+      reconnect: true,
+    });
+    let stopped = false;
+    const offEvent = client.onEvent((event) => {
+      if (stopped) return;
+      if (event.phase === "ready") {
+        setHubLink({ state: "ready" });
+      } else if (event.phase === "failed" || event.phase === "error") {
+        setHubLink({ state: "error", detail: event.summary ?? "连接异常" });
+      } else if (event.phase !== "close") {
+        setHubLink({ state: "connecting" });
+      }
+    });
+    client.connect().then(
+      () => {
+        if (!stopped) setHubLink({ state: "ready" });
+      },
+      (cause: unknown) => {
+        if (stopped) return;
+        setHubLink({
+          state: "error",
+          detail: cause instanceof Error ? cause.message : String(cause),
+        });
+      },
+    );
+    return () => {
+      stopped = true;
+      offEvent();
+      client.close();
     };
   }, [hub]);
 
@@ -571,6 +649,9 @@ export function useWorkbench(hub: PrivateHubClient) {
     updateAddress,
     channelInfo,
     gateway,
+    connections,
+    connectionsError,
+    hubLink,
     testing,
     testConnection,
     view,

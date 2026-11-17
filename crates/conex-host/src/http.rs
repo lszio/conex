@@ -49,6 +49,9 @@ pub struct HttpState {
     /// Group-scoped file sharing for the landing page's file scene. Bytes
     /// live only while the owner is connected.
     pub shares: Arc<crate::share::ShareStore>,
+    /// 连接生命周期累计计数单源(刀12)。在线数不在此——那仍是
+    /// `clients` 的 `ClientRegistry::online_count`。
+    pub connection_stats: Arc<crate::connection_stats::ConnectionStats>,
     /// Private product entry (MVP-P5). `None` keeps every `/private/*`
     /// route unavailable; the historical landing behavior is untouched.
     pub private: Option<Arc<crate::private_access::PrivateAccess>>,
@@ -145,6 +148,10 @@ pub fn attach_p1(base: Router) -> Router {
         .route(
             "/private/directory",
             get(crate::private_access::private_directory),
+        )
+        .route(
+            "/private/connections",
+            get(crate::private_access::private_connections),
         )
         .route(
             "/private/revoke",

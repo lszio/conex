@@ -15,6 +15,83 @@ import {
   type Workbench,
 } from "@/hooks/use-workbench";
 
+/** 字节读数:保持原始十进制串的数值语义,只加人读的单位。 */
+function formatBytes(raw: string): string {
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) return `${raw} 字节`;
+  if (value < 1024) return `${value} 字节`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KiB`;
+  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MiB`;
+  return `${(value / (1024 * 1024 * 1024)).toFixed(1)} GiB`;
+}
+
+function Stat({ label, value, testId }: { label: string; value: string; testId: string }) {
+  return (
+    <div className="grid gap-0.5">
+      <span className="text-xs text-[var(--color-muted-foreground)]">{label}</span>
+      <span data-testid={testId} className="font-mono text-lg font-medium tabular-nums">
+        {value}
+      </span>
+    </div>
+  );
+}
+
+/** 连接卡(刀12):hub 进程视角的连接统计,单一来源 /private/connections。
+ * 在线数与累计数同源;累计计数随 hub 进程重启清零——这不是缺陷而是口径,
+ * 卡片必须说出来,否则清零会被当成数字丢失。 */
+function ConnectionsCard({ bench }: { bench: Workbench }) {
+  const connections = bench.connections;
+  return (
+    <Card data-testid="connections-card">
+      <CardHeader>
+        <CardTitle className="text-sm">连接</CardTitle>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        {bench.connectionsError ? (
+          <p role="alert" className="text-xs text-[var(--color-destructive)]">
+            连接统计不可达：{bench.connectionsError}（每 10 秒自动重试）
+          </p>
+        ) : !connections ? (
+          <p className="text-xs text-[var(--color-muted-foreground)]">正在读取连接统计…</p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-5">
+              <Stat label="在线" value={connections.clientsOnline} testId="conn-clients-online" />
+              <Stat
+                label="累计接受"
+                value={connections.connectionsAcceptedTotal}
+                testId="conn-accepted-total"
+              />
+              <Stat
+                label="累计关闭"
+                value={connections.connectionsClosedTotal}
+                testId="conn-closed-total"
+              />
+              <Stat
+                label="问候往返"
+                value={connections.helloRoundTripsTotal}
+                testId="conn-hello-total"
+              />
+              <Stat
+                label="共享文件"
+                value={`${connections.filesSharedTotal} 个 / ${formatBytes(connections.bytesSharedTotal)}`}
+                testId="conn-shared-total"
+              />
+            </div>
+            <p className="text-xs text-[var(--color-muted-foreground)]">
+              在线 = hub 上可被寻址的浏览器链路(本工作台每个标签页一条)；累计接受/关闭 =
+              hub 进程启动以来完成握手的链路与其中已结束的链路——节点发布链与浏览器链路都计入。
+              问候往返与共享文件来自客户端问候/文件场景,没有发生时如实为 0。
+              <strong className="font-medium">累计计数随 hub 进程重启清零</strong>
+              (进程生命周期口径,无持久化)；在线数读的是 registry,与累计数无关。
+            </p>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 const CHANNEL_CONTRACTS = [
   [CONTRACT_AGENT, "Agent 会话"],
   [CONTRACT_METRICS, "服务器指标"],
@@ -87,6 +164,9 @@ export function OverviewView({ bench }: { bench: Workbench }) {
           <GatewayRow bench={bench} />
         </CardContent>
       </Card>
+
+      {/* 连接(刀12):hub 进程视角的连接统计 */}
+      <ConnectionsCard bench={bench} />
 
       {/* 节点与模块清单 */}
       {bench.node ? (
