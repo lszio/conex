@@ -1,0 +1,54 @@
+# Development-only host config for the client-plane sample. Not a production
+# config: loopback plaintext, static ui tokens, everything under .runtime/.
+#
+# Two ui-role bearer tokens (client-a / client-b) are the whole credential
+# model: a ui token upgrades to a browser session via POST /web/login, the
+# session cookie + CSRF nonce mint a per-tab ticket at POST /tickets, and the
+# WSS upgrade consumes the ticket. client/* methods require exactly this ui
+# role — service/agent bearers are refused there.
+#
+# Token digests: each `token_hash` is the lowercase hex SHA-256 of the
+# plaintext bearer token. The plaintexts live only in the run environment
+# (CONEX_TOKEN); no process or log prints them.
+#
+# The two hashes below were generated from the dev-only plaintexts (**not
+# secrets, local development only**):
+#   printf %s "conex-client-plane-dev-token-a" | shasum -a 256  -> [[tokens]] 1
+#   printf %s "conex-client-plane-dev-token-b" | shasum -a 256  -> [[tokens]] 2
+# To use different tokens, regenerate each digest and export the matching
+# plaintext before starting a client:
+#   printf %s "$TOKEN" | shasum -a 256
+
+listen = "127.0.0.1:8790"
+allow_loopback_http = true
+audience = "conex.dev"
+
+# Same-origin browser entry: /web/login, /web/session, /web/files and the
+# Origin check on every mutation + the WSS upgrade all compare against this.
+web_origin = "http://127.0.0.1:8790"
+
+# P1 persistence roots (client plane needs the broker; relative paths resolve
+# against the directory the host process is started from and are created on
+# startup; gitignored via examples/client-plane/.gitignore). A host with a
+# content_root automatically gets a sibling share root for the /web/files
+# scene — no [share] section needed.
+content_root = "examples/client-plane/.runtime/content"
+session_root = "examples/client-plane/.runtime/session"
+operation_root = "examples/client-plane/.runtime/operation"
+
+# Two distinct ui identities, one per headless client process. `role = "ui"`
+# is what makes client/*, connection/list and the web session reachable;
+# the principal_id is only an identity label for audits and connection rows.
+[[tokens]]
+token_hash = "e3dd42fc77519510e9083d4e971e9051d3cba7dc89735a9796e496b818359a7a"
+principal_id = "client-a"
+tenant_id = "dev"
+audience = "conex.dev"
+role = "ui"
+
+[[tokens]]
+token_hash = "870f737e092acc1f65a576174c92fc1787fdb63821b124147e1c5cc16db175a5"
+principal_id = "client-b"
+tenant_id = "dev"
+audience = "conex.dev"
+role = "ui"

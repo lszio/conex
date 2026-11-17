@@ -90,6 +90,11 @@ const STEPS: &[Step] = &[
         "cargo",
         &["xtask", "e2e", "--suite", "module-principals"],
     ),
+    (
+        "client-plane (real host + two ui-role clients)",
+        "cargo",
+        &["xtask", "e2e", "--suite", "client-plane"],
+    ),
 ];
 
 pub fn run() -> Result<()> {

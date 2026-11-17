@@ -3,6 +3,7 @@ mod additivity;
 mod agent_omp_live;
 mod bench;
 mod check;
+mod client_plane_e2e;
 mod conformance;
 mod e2e;
 mod generate;

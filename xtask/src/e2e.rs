@@ -20,6 +20,7 @@ pub fn run(suite: &str) -> Result<()> {
         "private-runtime" => crate::private_runtime_e2e::run(),
         "private-network" => crate::private_network_e2e::run(),
         "module-principals" => crate::module_principals_e2e::run(),
+        "client-plane" => crate::client_plane_e2e::run(),
         "agent-omp-live" => crate::agent_omp_live::run(),
         "private-entities" => crate::private_entities_e2e::run(),
         "private-llm" => crate::private_llm_e2e::run(),
