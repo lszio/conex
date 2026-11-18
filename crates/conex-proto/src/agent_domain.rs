@@ -178,8 +178,15 @@ const DECISION_KINDS: [&str; 3] = ["approval", "selection", "input"];
 const EFFECTS: [&str; 4] = ["allow_once", "deny", "select", "submit"];
 const AVAILABILITY: [&str; 4] = ["ready", "unreachable", "unknown", "stopped"];
 const CATALOG_SCOPES: [&str; 2] = ["node-managed", "backend"];
-// "builtin"：P6 内置领域模块（指标/关系）自报的节点端点适配器。
-const ADAPTERS: [&str; 3] = ["omp", "codex", "builtin"];
+/// 节点端点适配器词表（契约 §3 endpoint.adapter）。具名常量是唯一权威拼写：
+/// 适配器实现（conex-agent）与装配注册名（assembly.rs）必须引用这里，
+/// 新增适配器时漏改任何一处都会在编译期失败（刀9 分派单源）。
+pub const ADAPTER_OMP: &str = "omp";
+/// Codex 适配器（owned stdio app-server 形态，见 adapters/codex.rs）。
+pub const ADAPTER_CODEX: &str = "codex";
+/// "builtin"：P6 内置领域模块（指标/关系）自报的节点端点适配器。
+pub const ADAPTER_BUILTIN: &str = "builtin";
+pub const ADAPTERS: [&str; 3] = [ADAPTER_OMP, ADAPTER_CODEX, ADAPTER_BUILTIN];
 
 /// 规范 uint64 字段名：输出侧逐键校验十进制规范形（无前导零、<=u64::MAX）。
 const UINT64_KEYS: [&str; 15] = [

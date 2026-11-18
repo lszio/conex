@@ -300,6 +300,8 @@ impl Broker {
     /// P5 access/* control plane: node identity registration and revocation
     /// sync. Both run only for authenticated non-UI links (checked here), and
     /// node identity is accepted only from an approved node principal.
+    /// Exposure policy 总述（access/* 为 WSS-only 族）见 crate::http 的
+    /// HTTP admission 注释（build_p0_router 附近）。
     async fn dispatch_access(broker: &Broker, call: &BrokerCall) -> CallResult<Value> {
         let Some(private) = broker.deps().private.clone() else {
             return Err(CallError::new(
@@ -580,6 +582,8 @@ impl Broker {
 
     /// `client/*`: the visitor-facing client panel. Every method requires a
     /// bound UI link, because a client is defined by its link.
+    /// Exposure policy 总述（client/* 为 WSS-only 族）见 crate::http 的
+    /// HTTP admission 注释（build_p0_router 附近）。
     async fn dispatch_client(&self, call: &BrokerCall) -> CallResult<Value> {
         if call.role != "ui" {
             return Err(CallError::new(

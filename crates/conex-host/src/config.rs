@@ -8,9 +8,10 @@ use conex_core::CallError;
 use conex_proto;
 use serde::Deserialize;
 
-pub const SUPPORTED_KINDS: [&str; 3] = ["source-fs", "source-http-catalog", "source-remote"];
+// SUPPORTED_KINDS 与 SUPPORTED_REMOTE_METHODS 已并入
+// conex_assembly::provider_kinds 的 per-kind 描述表（刀9 分派单源）；
+// SUPPORTED_TOKEN_ROLES 是 host 令牌角色词表，仍在此处。
 pub const SUPPORTED_TOKEN_ROLES: [&str; 3] = ["ui", "agent", "service"];
-pub const SUPPORTED_REMOTE_METHODS: [&str; 3] = ["source/list", "source/read", "source/search"];
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -431,7 +432,41 @@ pub struct EndpointConfig {
     pub agent_id: Option<String>,
 }
 
+impl EndpointConfig {
+    /// 装配侧 per-kind 描述表的输入视图（刀9 分派单源）：校验与
+    /// build_installation 共用同一投影。
+    pub(crate) fn spec(&self) -> conex_assembly::EndpointSpec {
+        conex_assembly::EndpointSpec {
+            id: self.id.clone(),
+            tenant_id: self.tenant_id.clone(),
+            provider_id: self.provider_id.clone(),
+            root: self.root.clone(),
+            origin: self.origin.clone(),
+            fixed_path: self.fixed_path.clone(),
+            expected_server_name: self.expected_server_name.clone(),
+            ca_pem: self.ca_pem.clone(),
+            allow_loopback_http: self.allow_loopback_http,
+            max_response_bytes: self.max_response_bytes,
+            credential_name: self.credential_name.clone(),
+            credential_backend: self.credential_backend.clone(),
+            agent_id: self.agent_id.clone(),
+            provides: self.provides.clone(),
+        }
+    }
+}
+
 impl HostConfig {
+    /// 预授权 agent 的 id/tenant 视图，供 source-remote 的表内校验使用。
+    pub(crate) fn agent_specs(&self) -> Vec<conex_assembly::AgentSpec> {
+        self.agents
+            .iter()
+            .map(|agent| conex_assembly::AgentSpec {
+                id: agent.id.clone(),
+                tenant_id: agent.tenant_id.clone(),
+            })
+            .collect()
+    }
+
     pub fn load(path: &Path) -> Result<HostConfig, CallError> {
         let text = std::fs::read_to_string(path).map_err(invalid)?;
         let config: HostConfig = toml::from_str(&text).map_err(invalid)?;
@@ -562,75 +597,23 @@ impl HostConfig {
             let _ = (credential_name, credential_backend);
         }
         let mut seen = HashSet::new();
+        // Per-kind 知识单源 conex_assembly::provider_kinds（刀9 分派单源）：
+        // kind 词表、必填字段、同租户与反向方法白名单全部查表。
+        let agents = self.agent_specs();
         for endpoint in &self.endpoints {
             if !seen.insert(endpoint.id.clone()) {
                 return Err(invalid(format!("duplicate endpoint {}", endpoint.id)));
             }
-            if !SUPPORTED_KINDS.contains(&endpoint.kind.as_str()) {
-                return Err(invalid(format!("unknown factory kind {}", endpoint.kind)));
-            }
+            let kind = conex_assembly::provider_kind(&endpoint.kind)
+                .ok_or_else(|| invalid(format!("unknown factory kind {}", endpoint.kind)))?;
             if endpoint.provides.is_empty() {
                 return Err(invalid(format!(
                     "endpoint {} advertises no capabilities",
                     endpoint.id
                 )));
             }
-            match endpoint.kind.as_str() {
-                "source-fs" if endpoint.root.is_none() => {
-                    return Err(invalid(format!(
-                        "source-fs endpoint {} requires root",
-                        endpoint.id
-                    )));
-                }
-                "source-http-catalog" if endpoint.origin.is_none() => {
-                    return Err(invalid(format!(
-                        "source-http-catalog endpoint {} requires origin",
-                        endpoint.id
-                    )));
-                }
-                "source-remote" => {
-                    let agent_id = endpoint.agent_id.as_ref().ok_or_else(|| {
-                        invalid(format!(
-                            "source-remote endpoint {} requires agent_id",
-                            endpoint.id
-                        ))
-                    })?;
-                    let agent = self
-                        .agents
-                        .iter()
-                        .find(|agent| agent.id == *agent_id)
-                        .ok_or_else(|| {
-                            invalid(format!(
-                                "endpoint {} references unknown agent {}",
-                                endpoint.id, agent_id
-                            ))
-                        })?;
-                    if agent.tenant_id != endpoint.tenant_id {
-                        return Err(invalid(format!(
-                            "endpoint {} and agent {} must use the same tenant",
-                            endpoint.id, agent_id
-                        )));
-                    }
-                    if endpoint.root.is_none() {
-                        return Err(invalid(format!(
-                            "source-remote endpoint {} requires root",
-                            endpoint.id
-                        )));
-                    }
-                    if endpoint
-                        .provides
-                        .iter()
-                        .any(|method| !SUPPORTED_REMOTE_METHODS.contains(&method.as_str()))
-                    {
-                        return Err(invalid(format!(
-                            "unsupported remote method on endpoint {}",
-                            endpoint.id
-                        )));
-                    }
-                }
-                _ => {}
-            }
-            if endpoint.kind != "source-remote" && endpoint.agent_id.is_some() {
+            (kind.validate)(&endpoint.spec(), &agents).map_err(invalid)?;
+            if !kind.accepts_agent_id && endpoint.agent_id.is_some() {
                 return Err(invalid(format!(
                     "endpoint {} agent_id is only valid for source-remote",
                     endpoint.id

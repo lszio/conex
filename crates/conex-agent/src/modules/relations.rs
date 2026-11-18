@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub const CONTRACT_ID: &str = "conex.relations";
+/// 装配注册的实现 id（应用包引用名）；单源于此，assembly.rs 引用本常量。
+pub const IMPLEMENTATION_ID: &str = "node-relations";
 
 use conex_proto::now_ms;
 
@@ -29,7 +31,7 @@ pub fn factory(_config: crate::node_config::MetricsModuleConfig) -> RuntimeFacto
                     node_id: runtime.node_id.clone(),
                     module_instance_id: runtime.resource_id.clone(),
                     generation: runtime.generation,
-                    adapter: "builtin".into(),
+                    adapter: conex_proto::agent_domain::ADAPTER_BUILTIN.into(),
                     backend_version: "conex.relations/1".into(),
                     protocol_version: CONTRACT_ID.into(),
                     experimental: false,

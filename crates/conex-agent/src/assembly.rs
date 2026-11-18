@@ -117,7 +117,8 @@ pub fn load_applications(config: &NodeConfig) -> Result<Vec<PreparedApplication>
             Ok(crate::adapters::omp::factory(omp.clone()))
         });
         entries.push(ImplementationEntry::new(
-            "omp",
+            // 实现名 = 端点 adapter 词表（proto 权威，刀9 分派单源）。
+            crate::adapters::omp::ADAPTER,
             factory,
             crate::adapters::common::agent_registry_contracts()?,
             BTreeMap::new(),
@@ -136,7 +137,8 @@ pub fn load_applications(config: &NodeConfig) -> Result<Vec<PreparedApplication>
             Ok(crate::adapters::codex::factory(codex.clone()))
         });
         entries.push(ImplementationEntry::new(
-            "codex",
+            // 实现名 = 端点 adapter 词表（proto 权威，刀9 分派单源）。
+            crate::adapters::codex::ADAPTER,
             factory,
             crate::adapters::common::agent_registry_contracts()?,
             BTreeMap::new(),
@@ -155,7 +157,8 @@ pub fn load_applications(config: &NodeConfig) -> Result<Vec<PreparedApplication>
             ))
         });
         entries.push(ImplementationEntry::new(
-            "node-metrics",
+            // 内置模块实现名单源于实现模块自身的常量（非 proto 适配器词表）。
+            crate::modules::metrics::IMPLEMENTATION_ID,
             factory,
             BTreeMap::from([(
                 "conex.metrics".to_string(),
@@ -176,7 +179,8 @@ pub fn load_applications(config: &NodeConfig) -> Result<Vec<PreparedApplication>
             ))
         });
         entries.push(ImplementationEntry::new(
-            "node-relations",
+            // 内置模块实现名单源于实现模块自身的常量（非 proto 适配器词表）。
+            crate::modules::relations::IMPLEMENTATION_ID,
             factory,
             BTreeMap::from([(
                 "conex.relations".to_string(),

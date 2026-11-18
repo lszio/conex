@@ -39,7 +39,9 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
 
-pub const ADAPTER: &str = "codex";
+/// 端点 adapter 词表单源 proto（刀9 分派单源）；本地别名保留给适配器私有
+/// 引用点，新增适配器时在 conex_proto::agent_domain 补常量即编译期同步。
+pub const ADAPTER: &str = conex_proto::agent_domain::ADAPTER_CODEX;
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// 端点能力（契约 §3）。approval/cancel/recoverActive 有 P0 live 证据；
@@ -1263,7 +1265,7 @@ mod tests {
         let installed: BTreeSet<String> = contract.methods.keys().cloned().collect();
         assert_eq!(installed, agent_registry_contracts().unwrap()[CONTRACT_ID]);
         for name in &installed {
-            assert!(crate::adapters::agent_permission_class(name).is_some());
+            assert!(conex_proto::agent_domain::required_permission(name).is_some());
         }
         let capabilities = codex_capabilities();
         assert!(capabilities.approval && capabilities.cancel_execution);

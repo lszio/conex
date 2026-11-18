@@ -1,6 +1,7 @@
 //! Cross-task core types. Later tasks fill implementations; names are fixed here.
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -224,6 +225,22 @@ pub struct CredentialKey {
     pub audience: String,
     pub name: String,
     pub principal_id: Option<String>,
+}
+
+/// 凭据后端指针：环境变量或文本文件（路径语义由读取方校验：禁止符号链接、
+/// owner-only 等，见 conex-host credentials）。与 [`CredentialKey`] 同属
+/// 安装期凭据绑定的核心形状（刀9 分派单源：装配表按 kind 产出绑定，
+/// host 的 EnvFileStore 只消费）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CredentialBackend {
+    Env(String),
+    File(PathBuf),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CredentialBinding {
+    pub key: CredentialKey,
+    pub backend: CredentialBackend,
 }
 
 /// Secret wrapper: Debug is always redacted; handlers must call `expose`.

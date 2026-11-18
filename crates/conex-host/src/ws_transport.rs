@@ -1789,6 +1789,8 @@ async fn handle_stream(
             0,
         )
     });
+    // stream/* 为 transport-only：由传输层直接处理，不进 broker 的
+    // method_family 族表，也不在 serve.rs 的 P1_PROVIDES 清单（刀9 注记）。
     let value = match frame.method.as_str() {
         "stream/ack" => {
             let ack: AckRequest = serde_json::from_value(input).map_err(|e| {

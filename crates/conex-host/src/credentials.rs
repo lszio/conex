@@ -5,7 +5,7 @@
 //! only from installation config, never from caller input.
 use std::collections::HashMap;
 use std::fmt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -14,17 +14,9 @@ use conex_proto;
 
 pub const MAX_SECRET_BYTES: usize = 16 * 1024;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CredentialBackend {
-    Env(String),
-    File(PathBuf),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CredentialBinding {
-    pub key: CredentialKey,
-    pub backend: CredentialBackend,
-}
+// 凭据绑定形状单源 conex-core（刀9 分派单源）：装配表按 kind 产出
+// `CredentialBinding`，这里只消费；再导出保持 `conex_host::` 路径不变。
+pub use conex_core::{CredentialBackend, CredentialBinding};
 
 /// Injected access to the actual secret bytes; production uses the system.
 #[async_trait]

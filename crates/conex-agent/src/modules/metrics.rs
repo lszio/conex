@@ -16,6 +16,8 @@ use std::time::Duration;
 use tokio::sync::{Mutex, watch};
 
 pub const CONTRACT_ID: &str = "conex.metrics";
+/// 装配注册的实现 id（应用包引用名）；单源于此，assembly.rs 引用本常量。
+pub const IMPLEMENTATION_ID: &str = "node-metrics";
 const RING_CAPACITY: usize = 512;
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(5);
 /// 投影过期窗口：样本 older than this 转 stale（P6 计划 §5）。
@@ -136,7 +138,7 @@ pub fn factory(_config: crate::node_config::MetricsModuleConfig) -> RuntimeFacto
                     node_id: runtime.node_id.clone(),
                     module_instance_id: runtime.resource_id.clone(),
                     generation: runtime.generation,
-                    adapter: "builtin".into(),
+                    adapter: conex_proto::agent_domain::ADAPTER_BUILTIN.into(),
                     backend_version: platform,
                     protocol_version: CONTRACT_ID.into(),
                     experimental: false,

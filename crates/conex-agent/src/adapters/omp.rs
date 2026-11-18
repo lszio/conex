@@ -34,7 +34,9 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
 
-pub const ADAPTER: &str = "omp";
+/// 端点 adapter 词表单源 proto（刀9 分派单源）；本地别名保留给适配器私有
+/// 引用点，新增适配器时在 conex_proto::agent_domain 补常量即编译期同步。
+pub const ADAPTER: &str = conex_proto::agent_domain::ADAPTER_OMP;
 const PROTOCOL_VERSION: u32 = 2;
 const MAX_PHYSICAL_FRAME: usize = 1024 * 1024;
 const MAX_REASSEMBLED: usize = 64 * 1024 * 1024;
@@ -369,7 +371,7 @@ mod tests {
         // 每个方法都必须落在权限类映射内，否则永远不可调用。
         for name in &installed {
             assert!(
-                super::super::agent_permission_class(name).is_some(),
+                conex_proto::agent_domain::required_permission(name).is_some(),
                 "method {name} has no permission class"
             );
         }

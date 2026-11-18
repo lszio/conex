@@ -123,18 +123,12 @@ pub async fn issue_ticket(
             .unwrap_or_default();
         // UI tickets (guest and authenticated alike) grant the same
         // read-only capability set; per-visitor isolation happens in
-        // connection/list and per-resource policy, not here.
-        let capabilities: Vec<String> = vec![
-            "endpoint/list".into(),
-            "connection/list".into(),
-            "client/list".into(),
-            "client/profile".into(),
-            "client/status".into(),
-            "client/hello".into(),
-            "source/list".into(),
-            "source/read".into(),
-            "source/search".into(),
-        ];
+        // connection/list and per-resource policy, not here. 单源
+        // web_auth::UI_METHODS（刀9 分派单源，与 WSS allowed_ui_method 同表）。
+        let capabilities: Vec<String> = crate::web_auth::UI_METHODS
+            .iter()
+            .map(|method| (*method).to_string())
+            .collect();
         // The link is minted here, per ticket, so each tab is its own client.
         // A tab that reconnects asks again and gets a new one: the old socket's
         // cleanup already removed its row, and reusing the id would let a

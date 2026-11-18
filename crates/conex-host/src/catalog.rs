@@ -239,13 +239,12 @@ impl EndpointCatalog {
     }
 }
 
+/// attachment_kind 投影单源 conex_assembly::provider_kinds 描述表
+/// （刀9 分派单源）；未知 kind（配置校验已拦截）兜底 Unspecified。
 fn attachment_kind(kind: &str) -> i32 {
-    match kind {
-        "source-fs" => conex_proto::AttachmentKind::Embedded as i32,
-        "source-http-catalog" => conex_proto::AttachmentKind::OutboundHttp as i32,
-        "source-remote" => conex_proto::AttachmentKind::ReverseAgent as i32,
-        _ => conex_proto::AttachmentKind::Unspecified as i32,
-    }
+    conex_assembly::provider_kind(kind)
+        .map(|entry| entry.attachment_kind)
+        .unwrap_or(conex_proto::AttachmentKind::Unspecified) as i32
 }
 
 fn bad(message: impl Into<String>) -> CallError {

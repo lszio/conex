@@ -20,8 +20,10 @@ use tokio::time::Instant;
 
 pub use catalog::{Catalog, CatalogEntry, MAX_RESPONSE_BYTES};
 
-pub const FACTORY_KIND: &str = "source-http-catalog";
-const DEFAULT_FIXED_PATH: &str = "/catalog.json";
+// FACTORY_KIND 死常量已删（刀9 分派单源）：kind 词表唯一权威在
+// conex_assembly::provider_kinds 的 per-kind 描述表。
+/// 安装未指定 fixed_path 时的默认请求路径；装配表 build 与本 crate 共用。
+pub const DEFAULT_FIXED_PATH: &str = "/catalog.json";
 
 pub fn factory(installation: &Installation) -> CallResult<Vec<Route>> {
     let target = installation.target.clone().ok_or_else(|| {

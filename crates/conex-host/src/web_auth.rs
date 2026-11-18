@@ -693,19 +693,23 @@ fn request_origin(origins: &[String]) -> &str {
     origins.first().map_or("", String::as_str)
 }
 
+/// UI 方法集（刀9 分派单源）：guest/登录 UI 链接允许的方法，同时是 UI
+/// ticket 发放的能力清单（tickets.rs 消费同一常量）。此前两处各手抄一份
+/// 9 项字面量；改这里一处，新增 UI 方法两处同步。
+pub const UI_METHODS: [&str; 9] = [
+    "endpoint/list",
+    "connection/list",
+    "client/list",
+    "client/profile",
+    "client/status",
+    "client/hello",
+    "source/list",
+    "source/read",
+    "source/search",
+];
+
 pub fn allowed_ui_method(method: &str) -> bool {
-    matches!(
-        method,
-        "endpoint/list"
-            | "connection/list"
-            | "client/list"
-            | "client/profile"
-            | "client/status"
-            | "client/hello"
-            | "source/list"
-            | "source/read"
-            | "source/search"
-    )
+    UI_METHODS.contains(&method)
 }
 
 pub fn error_response(error: CallError) -> Response {

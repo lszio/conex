@@ -1,7 +1,6 @@
 //! Config-driven assembly and standalone serving (TLS or explicit loopback).
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,13 +10,12 @@ use conex_content::ContentStore;
 use conex_core::operation::OperationStore;
 use conex_core::session::SessionStore;
 use conex_core::{
-    AuditSink, CallError, CredentialKey, Endpoint, FactoryKey, Host, HostLimits, Installation,
-    Limits, Policy, PolicyRule, Registry, RegistryError, StaticPolicy, Target, TargetPolicy,
-    TlsTrust,
+    AuditSink, CallError, Endpoint, FactoryKey, Host, HostLimits, Installation, Limits, Policy,
+    PolicyRule, Registry, RegistryError, StaticPolicy, TargetPolicy,
 };
 use conex_proto;
 use conex_transport_http::{HttpConnector, TlsTrustConfig, TokioResolver};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::agent::{AgentAuthorization, AuthorizedEndpoint, HostSide};
 use crate::audit_file::{FileAuditSink, NullAudit};
@@ -25,7 +23,7 @@ use crate::auth::{InboundAuth, StaticBearerAuth, TokenRecord};
 use crate::binding::BindingStore;
 use crate::broker::{Broker, BrokerDeps};
 use crate::config::{EndpointConfig, HostConfig};
-use crate::credentials::{CredentialBackend, CredentialBinding, EnvFileStore};
+use crate::credentials::{CredentialBinding, EnvFileStore};
 use crate::http::{
     HttpState, PROFILE_ID, attach_p1, attach_state, build_router as build_p0_router,
 };
@@ -46,6 +44,21 @@ pub struct BuiltHost {
     pub connection_stats: Arc<crate::connection_stats::ConnectionStats>,
 }
 
+/// P1 broker 面对外声明的 provides 清单（权威手写清单，不派生）。与
+/// [`crate::broker::method_family`] 的族覆盖关系逐项钉死：
+/// - "endpoint/list" → EndpointList；"connection/list" → ConnectionList；
+/// - blob/put、blob/chunk、blob/commit、blob/pin、blob/unpin、blob/have、
+///   blob/get、blob/cancel → Blob（族内全集，前缀匹配）；
+/// - session/open、session/resume、session/renew、session/close → Session；
+/// - operation/get、operation/cancel → Operation；
+/// - "agent/register"、"agent/heartbeat" 不在 method_family 族表内
+///   （method_family 把它们落 Capability），是手写进本清单的两个例外：
+///   唯一实现在 ws_transport::dispatch_agent（反连 agent 专用路径），
+///   broker 的通用族分派不触及。
+///
+/// `stream/*` 不在本清单也不在族表：transport-only，由 WSS 传输层直接
+/// 处理（见 ws_transport 的 stream 分派注释）。改清单或 method_family
+/// 族词表时必须同步核对这里的映射关系。
 pub const P1_PROVIDES: &[&str] = &[
     "endpoint/list",
     "connection/list",
@@ -83,6 +96,9 @@ pub fn build(config: &HostConfig) -> Result<BuiltHost, CallError> {
             },
         );
     }
+    // 反向 agent 授权接线：source-remote 端点的 agent_id/root/provides 进
+    // HostSide 授权（agent 主动反连时按此放行）。这条路径不走 Registry——
+    // 装配表对 source-remote 的 factory/build 为 None，见 provider_kinds。
     for endpoint in config
         .endpoints
         .iter()
@@ -114,6 +130,8 @@ pub fn build(config: &HostConfig) -> Result<BuiltHost, CallError> {
         if let Some(binding) = credential_binding {
             credential_bindings.push(binding);
         }
+        // 反向路径特例：source-remote 不经 Registry 工厂出 Routes，而是由
+        // host 私有的 crate::remote 构造反连路由（装配表 build=None）。
         if endpoint.kind == "source-remote" {
             let agent_id = endpoint
                 .agent_id
@@ -623,95 +641,27 @@ async fn shutdown_signal() {
 fn build_installation(
     endpoint: &EndpointConfig,
 ) -> Result<(Installation, Option<CredentialBinding>), CallError> {
+    // Per-kind 知识单源 conex_assembly::provider_kinds（刀9 分派单源）；
+    // provider JSON 与拆表前逐字节一致，host 安装相关测试原样作钉。
+    let kind = conex_assembly::provider_kind(&endpoint.kind)
+        .ok_or_else(|| invalid(format!("unknown factory kind {}", endpoint.kind)))?;
     let factory = FactoryKey {
         kind: endpoint.kind.clone(),
-        protocol: "conex".into(),
-        version: 1,
+        protocol: conex_assembly::P0_PROTOCOL.into(),
+        version: conex_assembly::P0_VERSION,
     };
-    let (provider, target, credential_key, credential_backend) = match endpoint.kind.as_str() {
-        "source-fs" => {
-            let root = endpoint
-                .root
-                .clone()
-                .ok_or_else(|| invalid("source-fs requires root"))?;
-            (json!({"root": root}), None, None, None)
-        }
-        "source-http-catalog" => {
-            let origin = endpoint
-                .origin
-                .clone()
-                .ok_or_else(|| invalid("source-http-catalog requires origin"))?;
-            let fixed_path = endpoint
-                .fixed_path
-                .clone()
-                .unwrap_or_else(|| "/catalog.json".into());
-            let audience = endpoint
-                .expected_server_name
-                .clone()
-                .unwrap_or_else(|| host_of(&origin));
-            let ca_pem = match &endpoint.ca_pem {
-                Some(path) => Some(std::fs::read(path).map_err(invalid)?),
-                None => None,
-            };
-            let target = Target {
-                id: endpoint.id.clone(),
-                origin,
-                fixed_path,
-                allowed_addresses: vec![],
-                tls_trust: TlsTrust {
-                    ca_pem,
-                    expected_server_name: Some(audience.clone()),
-                    pinned_cert: None,
-                },
-                allow_loopback_http: endpoint.allow_loopback_http,
-            };
-            let (key, backend) = match (&endpoint.credential_name, &endpoint.credential_backend) {
-                (Some(name), Some(backend)) => {
-                    let key = CredentialKey {
-                        tenant_id: endpoint.tenant_id.clone(),
-                        holder: "host".into(),
-                        provider_id: endpoint.provider_id.clone(),
-                        audience,
-                        name: name.clone(),
-                        principal_id: None,
-                    };
-                    // Text credentials only: an unknown scheme must be an
-                    // install error, never a silently misread file path
-                    // (env64: used to fall through to the file arm here).
-                    let backend = match backend.strip_prefix("env:") {
-                        Some(variable) => CredentialBackend::Env(variable.to_string()),
-                        None => match backend.strip_prefix("file:") {
-                            Some(path) => CredentialBackend::File(PathBuf::from(path)),
-                            None => {
-                                return Err(invalid(
-                                    "credential_backend must be env:NAME or file:PATH",
-                                ));
-                            }
-                        },
-                    };
-                    (Some(key), Some(backend))
-                }
-                (None, None) => (None, None),
-                _ => {
-                    return Err(invalid(
-                        "credential_name and credential_backend must be provided together",
-                    ));
-                }
-            };
-            let mut provider = serde_json::Map::new();
-            if let Some(max) = endpoint.max_response_bytes {
-                provider.insert("maxResponseBytes".into(), json!(max));
-            }
-            (Value::Object(provider), Some(target), key, backend)
-        }
-        "source-remote" => (Value::Object(serde_json::Map::new()), None, None, None),
-        other => return Err(invalid(format!("unknown factory kind {other}"))),
+    let build = match kind.build {
+        Some(build) => build(&endpoint.spec()).map_err(invalid)?,
+        // 反向 agent 路径（表内 factory/build 为 None，当前唯一实例
+        // source-remote）：不走 Registry 工厂管线，provider JSON 为空对象，
+        // 路由由 build() 中的 source-remote 特例经 crate::remote::routes 构造。
+        None => conex_assembly::ProviderBuild {
+            provider: json!({}),
+            target: None,
+            credential: None,
+        },
     };
-
-    let credential_binding = credential_key
-        .clone()
-        .zip(credential_backend)
-        .map(|(key, backend)| CredentialBinding { key, backend });
+    let credential_binding = build.credential;
 
     Ok((
         Installation {
@@ -724,9 +674,11 @@ fn build_installation(
                 limits: Limits::default(),
             },
             factory,
-            provider,
-            target,
-            credential: credential_key,
+            provider: build.provider,
+            target: build.target,
+            credential: credential_binding
+                .as_ref()
+                .map(|binding| binding.key.clone()),
         },
         credential_binding,
     ))
@@ -747,17 +699,6 @@ fn token_record(token: &crate::config::TokenConfig) -> Result<TokenRecord, CallE
         audience: token.audience.clone(),
         role: token.role.clone(),
     })
-}
-
-fn host_of(origin: &str) -> String {
-    origin
-        .split_once("://")
-        .map(|(_, rest)| rest)
-        .unwrap_or(origin)
-        .split([':', '/'])
-        .next()
-        .unwrap_or("")
-        .to_string()
 }
 
 fn registry_error(error: RegistryError) -> CallError {

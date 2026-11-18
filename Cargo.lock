@@ -469,6 +469,7 @@ dependencies = [
  "conex-proto",
  "conex-provider-fs",
  "conex-provider-http-catalog",
+ "serde_json",
 ]
 
 [[package]]

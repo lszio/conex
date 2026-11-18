@@ -5,38 +5,18 @@ pub mod codex;
 pub(crate) mod common;
 pub mod omp;
 
-/// 契约 §1 权限类到 agent/* 操作的映射。方法名与权限类不一致时不允许
-/// 字面点号权限绕过语义：权限类与操作一一对应，未映射的操作必须拒绝。
-pub fn agent_permission_class(method: &str) -> Option<&'static str> {
-    match method {
-        "agent/endpoints/list"
-        | "agent/workspaces/list"
-        | "agent/conversations/list"
-        | "agent/conversations/get"
-        | "agent/conversations/history"
-        | "agent/messages/read"
-        | "agent/executions/get"
-        | "agent/interactions/list"
-        | "agent/relationships/list"
-        | "agent/subagents/list"
-        | "events/snapshot"
-        | "events/read" => Some("agent.read"),
-        "agent/conversations/create" => Some("agent.create"),
-        "agent/executions/submit" | "agent/executions/steer" => Some("agent.execute"),
-        "agent/executions/cancel" | "agent/subagents/cancel" => Some("agent.cancel"),
-        "agent/interactions/respond" => Some("agent.interact"),
-        _ => None,
-    }
-}
-
 /// 调用方权限判定：字面点号形式（counter/read -> counter.read）或 agent 权限类。
-/// node.rs 的两个 invoke 路径与 assembly 的 exposed_methods 过滤共用此判定。
+/// agent 权限类单源 [`conex_proto::agent_domain::required_permission`]（契约
+/// §1，刀9 分派单源；此前这里手抄一份 18 项映射，proto 死表借此获得活消费
+/// 方）。方法名与权限类不一致时不允许字面点号权限绕过语义：权限类与操作
+/// 一一对应，未映射的操作必须拒绝。node.rs 的两个 invoke 路径与 assembly
+/// 的 exposed_methods 过滤共用此判定。
 pub fn method_allowed<'a, I>(permissions: I, method: &str) -> bool
 where
     I: IntoIterator<Item = &'a String>,
 {
     let dotted = method.replace('/', ".");
-    let class = agent_permission_class(method);
+    let class = conex_proto::agent_domain::required_permission(method);
     let mut matched = false;
     for permission in permissions {
         if *permission == dotted {

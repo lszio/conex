@@ -7,6 +7,15 @@
 use crate::node_config::ApprovedWorkspace;
 use conex_agent_domain::{AuthorizedScope, Store};
 use conex_proto as p;
+// 契约键单源 proto 词表（刀9 分派单源）：方法名不再本地手抄。
+use conex_proto::agent_domain::{
+    AGENT_CONVERSATIONS_CREATE, AGENT_CONVERSATIONS_GET, AGENT_CONVERSATIONS_HISTORY,
+    AGENT_CONVERSATIONS_LIST, AGENT_ENDPOINTS_LIST, AGENT_EXECUTIONS_CANCEL, AGENT_EXECUTIONS_GET,
+    AGENT_EXECUTIONS_STEER, AGENT_EXECUTIONS_SUBMIT, AGENT_INTERACTIONS_LIST,
+    AGENT_INTERACTIONS_RESPOND, AGENT_MESSAGES_READ, AGENT_RELATIONSHIPS_LIST,
+    AGENT_SUBAGENTS_CANCEL, AGENT_SUBAGENTS_LIST, AGENT_WORKSPACES_LIST, EVENTS_READ,
+    EVENTS_SNAPSHOT,
+};
 use conex_proto::{
     AgentConversationCreateInput, AgentConversationGetInput, AgentConversationHistoryInput,
     AgentConversationListInput, AgentEndpointListInput, AgentEventReadInput,
@@ -167,32 +176,17 @@ pub(crate) trait AgentBackend: Send + Sync + 'static {
     ) -> impl Future<Output = Result<Value, Error>> + Send;
 }
 
-/// 注册表方法清单（application.rs 校验用）。名字与 agent_contract 的键由
-/// 两个适配器的测试强制一致；schema 不进注册表，运行时以契约为准。
+/// 注册表方法清单（application.rs 校验用）。方法目录单源
+/// [`conex_proto::agent_domain::AGENT_METHODS`]（刀9 分派单源）：本地抄本
+/// 已删，新增领域方法只需改 proto 词表，注册表与契约键由下面的
+/// `read_method!`/`write_method!` 字面量逐项跟进，两个适配器的测试
+/// （registry_names_match_installed_contract）强制注册表与契约一致。
+/// schema 不进注册表，运行时以契约为准。
 pub(crate) fn agent_registry_contracts() -> Result<BTreeMap<String, BTreeSet<String>>, String> {
-    let names: BTreeSet<String> = [
-        "agent/endpoints/list",
-        "agent/workspaces/list",
-        "agent/conversations/list",
-        "agent/conversations/get",
-        "agent/conversations/history",
-        "agent/messages/read",
-        "agent/executions/get",
-        "agent/interactions/list",
-        "agent/relationships/list",
-        "agent/subagents/list",
-        "events/snapshot",
-        "events/read",
-        "agent/conversations/create",
-        "agent/executions/submit",
-        "agent/executions/cancel",
-        "agent/interactions/respond",
-        "agent/subagents/cancel",
-        "agent/executions/steer",
-    ]
-    .into_iter()
-    .map(str::to_string)
-    .collect();
+    let names: BTreeSet<String> = p::agent_domain::AGENT_METHODS
+        .into_iter()
+        .map(str::to_string)
+        .collect();
     Ok(BTreeMap::from([(CONTRACT_ID.to_string(), names)]))
 }
 
@@ -250,7 +244,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         };
     }
     read_method!(
-        "agent/endpoints/list",
+        AGENT_ENDPOINTS_LIST,
         AgentEndpointListInput,
         "AgentEndpointListResult",
         |backend: Arc<B>, _scope, input: AgentEndpointListInput| async move {
@@ -311,7 +305,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     read_method!(
-        "agent/workspaces/list",
+        AGENT_WORKSPACES_LIST,
         AgentWorkspaceListInput,
         "AgentWorkspaceListResult",
         |backend: Arc<B>, _scope, input: AgentWorkspaceListInput| async move {
@@ -333,7 +327,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     read_method!(
-        "agent/conversations/list",
+        AGENT_CONVERSATIONS_LIST,
         AgentConversationListInput,
         "AgentConversationListResult",
         |backend: Arc<B>, _scope, input: AgentConversationListInput| async move {
@@ -351,7 +345,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     read_method!(
-        "agent/conversations/get",
+        AGENT_CONVERSATIONS_GET,
         AgentConversationGetInput,
         "AgentConversationGetResult",
         |backend: Arc<B>, _scope, input: AgentConversationGetInput| async move {
@@ -366,7 +360,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     read_method!(
-        "agent/conversations/history",
+        AGENT_CONVERSATIONS_HISTORY,
         AgentConversationHistoryInput,
         "AgentConversationHistoryResult",
         |backend: Arc<B>, _scope, input: AgentConversationHistoryInput| async move {
@@ -389,7 +383,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     read_method!(
-        "agent/messages/read",
+        AGENT_MESSAGES_READ,
         AgentMessageReadInput,
         "AgentMessageReadResult",
         |backend: Arc<B>, scope, input: AgentMessageReadInput| async move {
@@ -409,7 +403,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     read_method!(
-        "agent/executions/get",
+        AGENT_EXECUTIONS_GET,
         AgentExecutionGetInput,
         "AgentExecutionGetResult",
         |backend: Arc<B>, _scope, input: AgentExecutionGetInput| async move {
@@ -424,7 +418,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     read_method!(
-        "agent/interactions/list",
+        AGENT_INTERACTIONS_LIST,
         AgentInteractionListInput,
         "AgentInteractionListResult",
         |backend: Arc<B>, _scope, input: AgentInteractionListInput| async move {
@@ -444,7 +438,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     read_method!(
-        "agent/relationships/list",
+        AGENT_RELATIONSHIPS_LIST,
         AgentRelationshipListInput,
         "AgentRelationshipListResult",
         |backend: Arc<B>, _scope, input: AgentRelationshipListInput| async move {
@@ -463,7 +457,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     read_method!(
-        "agent/subagents/list",
+        AGENT_SUBAGENTS_LIST,
         AgentSubagentListInput,
         "AgentSubagentListResult",
         |backend: Arc<B>, _scope, input: AgentSubagentListInput| async move {
@@ -480,7 +474,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     read_method!(
-        "events/snapshot",
+        EVENTS_SNAPSHOT,
         AgentSnapshotInput,
         "AgentSnapshotResult",
         |backend: Arc<B>, scope, input: AgentSnapshotInput| async move {
@@ -495,7 +489,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     read_method!(
-        "events/read",
+        EVENTS_READ,
         AgentEventReadInput,
         "AgentEventReadResult",
         |backend: Arc<B>, scope, input: AgentEventReadInput| async move {
@@ -508,7 +502,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     write_method!(
-        "agent/conversations/create",
+        AGENT_CONVERSATIONS_CREATE,
         AgentConversationCreateInput,
         "AgentConversationCreateResult",
         |backend: Arc<B>, scope, input: AgentConversationCreateInput| async move {
@@ -534,7 +528,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     write_method!(
-        "agent/executions/submit",
+        AGENT_EXECUTIONS_SUBMIT,
         AgentSubmitInput,
         "AgentSubmitResult",
         |backend: Arc<B>, scope, input: AgentSubmitInput| async move {
@@ -542,7 +536,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     write_method!(
-        "agent/executions/cancel",
+        AGENT_EXECUTIONS_CANCEL,
         AgentExecutionCancelInput,
         "AgentExecutionCancelResult",
         |backend: Arc<B>, scope, input: AgentExecutionCancelInput| async move {
@@ -552,7 +546,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
     // steer 已进契约以便语义化错误；能力开关由各适配器按实测证据置位，
     // 未实测时调用返回 unsupported_capability 而不是静默成功。
     write_method!(
-        "agent/executions/steer",
+        AGENT_EXECUTIONS_STEER,
         AgentExecutionSteerInput,
         "AgentExecutionSteerResult",
         |_backend: Arc<B>, _scope, input: AgentExecutionSteerInput| async move {
@@ -567,7 +561,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     write_method!(
-        "agent/interactions/respond",
+        AGENT_INTERACTIONS_RESPOND,
         AgentInteractionRespondInput,
         "AgentInteractionRespondResult",
         |backend: Arc<B>, scope, input: AgentInteractionRespondInput| async move {
@@ -575,7 +569,7 @@ pub(crate) fn agent_contract<B: AgentBackend>(backend: Arc<B>) -> Result<Arc<Con
         }
     );
     write_method!(
-        "agent/subagents/cancel",
+        AGENT_SUBAGENTS_CANCEL,
         AgentSubagentCancelInput,
         "AgentSubagentCancelResult",
         |backend: Arc<B>, scope, input: AgentSubagentCancelInput| async move {
