@@ -355,47 +355,6 @@ fn decode_dedup_key(value: &Value) -> conex_core::operation::DedupKey {
     }
 }
 
-#[tokio::test]
-async fn agent_registration_and_resolve() {
-    let (_t1, content_root) = tmp("content");
-    let (_t2, session_root) = tmp("session");
-    let (_t3, operation_root) = tmp("operation");
-    let broker = make_broker(content_root, session_root, operation_root).await;
-    let caller = caller("alice", "tenant-a");
-
-    invoke(
-        &broker,
-        caller.clone(),
-        "agent-mgr",
-        "agent/register",
-        json!({
-            "agentId": "agent-1",
-            "endpoints": [{
-                "endpointId": "notes-local",
-                "root": "notes/a.md",
-                "methods": ["source/read"]
-            }],
-            "hostOrigin": "conex://broker.local"
-        }),
-    )
-    .await;
-
-    let resolve = invoke(
-        &broker,
-        caller.clone(),
-        "agent-mgr",
-        "agent/resolve",
-        json!({
-            "providerId": "notes-local",
-            "resourceId": "notes/a.md",
-            "method": "source/read"
-        }),
-    )
-    .await;
-    let agents = resolve.get("agents").and_then(Value::as_array).unwrap();
-    assert!(agents.iter().any(|value| value.as_str() == Some("agent-1")));
-}
-
 #[allow(dead_code)]
 fn _unused() {
     let _ = Map::<String, Value>::new();

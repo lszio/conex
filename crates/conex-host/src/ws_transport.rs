@@ -1539,16 +1539,30 @@ async fn dispatch_agent(
         )
     })?;
     let input = frame.params.unwrap_or(Value::Null);
-    let map = input.as_object().ok_or_else(|| {
-        CallError::new(
+    if !input.is_object() {
+        return Err(CallError::new(
             conex_proto::ErrorCode::BadRequest,
             "agent input must be an object",
-        )
-    })?;
+        ));
+    }
     match frame.method.as_str() {
         "agent/register" => {
-            let agent_id = crate::agent::require_string(map, "agentId")?.to_owned();
-            let host_origin = crate::agent::require_string(map, "hostOrigin")?.to_owned();
+            // 刀8b: the generated `conex.AgentRegisterRequest` is the single
+            // schema source; pbjson's strict decode (unknown fields and wrong
+            // shapes are errors) replaces the hand-rolled
+            // require_string/parse_endpoints walk. Degenerate inputs (missing
+            // fields) decode to default values and fail the identity/origin
+            // checks below, which is where they surfaced before.
+            let request: conex_proto::AgentRegisterRequest = serde_json::from_value(input)
+                .map_err(|error| {
+                    CallError::new(
+                        conex_proto::ErrorCode::BadRequest,
+                        format!("invalid agent/register input: {error}"),
+                    )
+                })?;
+            let host_origin = request.host_origin.clone().ok_or_else(|| {
+                CallError::new(conex_proto::ErrorCode::BadRequest, "hostOrigin required")
+            })?;
             if state
                 .broker
                 .deps()
@@ -1561,17 +1575,31 @@ async fn dispatch_agent(
                     "agent hostOrigin does not match host",
                 ));
             }
-            if agent_id != state.caller.principal_id {
+            if request.agent_id != state.caller.principal_id {
                 return Err(CallError::new(
                     conex_proto::ErrorCode::Forbidden,
                     "agent identity does not match authenticated principal",
                 ));
             }
             let registration = crate::agent::AgentRegistration {
-                agent_id,
+                agent_id: request.agent_id,
                 principal_id: state.caller.principal_id.clone(),
                 tenant_id: state.caller.tenant_id.clone(),
-                endpoints: crate::agent::parse_endpoints(map)?,
+                endpoints: request
+                    .endpoints
+                    .into_iter()
+                    .map(|endpoint| crate::agent::EndpointRegistration {
+                        endpoint_id: endpoint.endpoint_id,
+                        // The old walk defaulted a missing root to "*"; pbjson
+                        // decodes it as "" so the default is restored here.
+                        root: if endpoint.root.is_empty() {
+                            "*".to_owned()
+                        } else {
+                            endpoint.root
+                        },
+                        methods: endpoint.methods,
+                    })
+                    .collect(),
                 registered_at_ms: conex_proto::now_ms(),
                 last_heartbeat_at_ms: conex_proto::now_ms(),
                 host_origin,
@@ -1598,33 +1626,76 @@ async fn dispatch_agent(
             .map_err(|error| {
                 CallError::new(conex_proto::ErrorCode::Forbidden, error.to_string())
             })?;
-            Ok(json!({
-                "agentId": registration.agent_id,
-                "generation": generation,
-                "acceptedEndpointIds": review.accepted_endpoint_ids,
-                "rejectedCapabilities": review.rejected_capabilities
+            // 刀8b: the echo is the generated `conex.AgentRegisterResult`
+            // pbjson projection. The adapter re-inserts `rejectedCapabilities`
+            // when nothing was rejected because pbjson omits empty repeated
+            // fields while the live wire has always carried it (the agent
+            // decodes the field strictly). `generation` is a proto double:
+            // inside the google.protobuf.Value container every number is a
+            // binary double on the wire, and a double renders the same JSON
+            // number the handwritten json! produced.
+            let mut result = serde_json::to_value(&conex_proto::AgentRegisterResult {
+                agent_id: registration.agent_id.clone(),
+                generation: f64::from(u32::try_from(generation).map_err(|_| {
+                    CallError::new(
+                        conex_proto::ErrorCode::Internal,
+                        "connection generation exceeds the wire range",
+                    )
+                })?),
+                accepted_endpoint_ids: review.accepted_endpoint_ids,
+                rejected_capabilities: review
+                    .rejected_capabilities
                     .into_iter()
-                    .map(|(endpoint_id, reason)| json!({
-                        "endpointId": endpoint_id,
-                        "reason": reason,
-                    }))
+                    .map(|(endpoint_id, reason)| conex_proto::AgentRejectedEndpoint {
+                        endpoint_id,
+                        reason: reason.to_owned(),
+                    })
                     .collect::<Vec<_>>(),
-            }))
+            })
+            .map_err(|error| {
+                CallError::new(
+                    conex_proto::ErrorCode::Internal,
+                    format!("serialize registration result: {error}"),
+                )
+            })?;
+            if result.get("rejectedCapabilities").is_none() {
+                result["rejectedCapabilities"] = json!([]);
+            }
+            Ok(result)
         }
         "agent/heartbeat" => {
-            let agent_id = crate::agent::require_string(map, "agentId")?;
-            if agent_id != state.caller.principal_id {
+            // 刀8b: strict decode of the generated `conex.AgentHeartbeatRequest`.
+            let request: conex_proto::AgentHeartbeatRequest = serde_json::from_value(input)
+                .map_err(|error| {
+                    CallError::new(
+                        conex_proto::ErrorCode::BadRequest,
+                        format!("invalid agent/heartbeat input: {error}"),
+                    )
+                })?;
+            if request.agent_id != state.caller.principal_id {
                 return Err(CallError::new(
                     conex_proto::ErrorCode::Forbidden,
                     "agent identity does not match authenticated principal",
                 ));
             }
             let timestamp = side
-                .heartbeat_agent(agent_id, generation)
+                .heartbeat_agent(&request.agent_id, generation)
                 .map_err(|error| {
                     CallError::new(conex_proto::ErrorCode::Forbidden, error.to_string())
                 })?;
-            Ok(json!({"agentId": agent_id, "heartbeatAtMs": timestamp.to_string()}))
+            // Generated `conex.AgentHeartbeatResult` projection: uint64 maps
+            // to the canonical decimal string, exactly the shape the
+            // handwritten `heartbeatAtMs: timestamp.to_string()` produced.
+            serde_json::to_value(&conex_proto::AgentHeartbeatResult {
+                agent_id: request.agent_id,
+                heartbeat_at_ms: timestamp,
+            })
+            .map_err(|error| {
+                CallError::new(
+                    conex_proto::ErrorCode::Internal,
+                    format!("serialize heartbeat result: {error}"),
+                )
+            })
         }
         _ => Err(CallError::new(
             conex_proto::ErrorCode::Forbidden,

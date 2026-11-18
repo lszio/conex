@@ -37,6 +37,13 @@ const DEFAULT_WS_PATH = "/wss";
 const MAX_FRAME_BYTES = 1024 * 1024;
 const RECONNECT_DELAY_MS = 100;
 
+/**
+ * The client's own ceilings (p0-wire §1 「回包不升」): the S1 ready proposal is
+ * the server offer lowered by these, matching the Rust core's
+ * `lower_limits(client, offer)`. `capabilities.limits` overrides them.
+ */
+const CLIENT_LIMITS: Partial<Limits> = { maxFrameBytes: MAX_FRAME_BYTES, timeoutMs: DEFAULT_TIMEOUT_MS };
+
 type WebSocketHandler = (event: { data: unknown }) => void;
 
 export interface WebSocketLike {
@@ -525,7 +532,10 @@ export class ConexWsClient {
       }
       if (!Array.isArray(result.provides) || !result.limits) throw new ConexError("invalid websocket hello capabilities", { code: -32600 });
       this.s1?.ready(stringArray(result.provides, "provides"), result.limits);
-      const readyId = mintUlid();
+      // The ready request reuses the hello result's id — the same id
+      // correlation the Rust core's ClientHandshake applies (p0-wire §1 keeps
+      // every bootstrap request id a ULID, and one minted id serves both).
+      const readyId = handshake.helloId;
       handshake.step = "ready";
       handshake.negotiationId = negotiationId;
       handshake.helloResult = result;
@@ -541,7 +551,10 @@ export class ConexWsClient {
             // The ready declaration is the client's own capability set
             // (S1 servers check it set-equal against the hello claims).
             provides: this.s1.provides,
-            limits: normalizeLimits(result.limits),
+            // 「回包不升」: the proposal is the client's own ceilings lowered
+            // by the server offer, never a plain echo (Rust core parity:
+            // lower_limits(client, offer)).
+            limits: lowerLimits({ ...CLIENT_LIMITS, ...this.s1.options.limits }, normalizeLimits(result.limits)),
           }
           : {
             negotiationId,
@@ -551,7 +564,6 @@ export class ConexWsClient {
             limits: result.limits,
           },
       }));
-      handshake.helloId = readyId;
       // Not "ready": the connection still cannot carry business frames until the ready result lands.
       this.emit({ phase: "request", requestId: readyId, method: "conex/ready", summary: "sent" });
       return;
@@ -847,6 +859,21 @@ function normalizeLimits(value: unknown): Limits {
     if (typeof record[field] === "number") limits[field] = record[field];
   }
   return limits;
+}
+
+/**
+ * Componentwise `lower_limits(client, offer)` (Rust core parity): every
+ * negotiated limit is the smaller of the client ceiling and the server offer;
+ * fields the client does not cap pass the offer through unchanged.
+ */
+function lowerLimits(client: Partial<Limits>, offer: Limits): Limits {
+  const lowered: Limits = { ...offer };
+  for (const field of ["maxFrameBytes", "maxInflight", "maxQueuedBytes", "timeoutMs", "maxSubscriptions", "maxModules"] as const) {
+    if (client[field] !== undefined && lowered[field] !== undefined) {
+      lowered[field] = Math.min(lowered[field]!, client[field]!);
+    }
+  }
+  return lowered;
 }
 
 function normalizeIdentity(value: unknown): LinkIdentity | undefined {

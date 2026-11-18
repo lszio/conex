@@ -16,6 +16,7 @@ Notification { jsonrpc:"2.0", method, params }
 ```
 
 - `id` 必须是 26 字符 Crockford base32 ULID 字符串（首字符 ≤ `7`）；通知省略 `id`；解析错误无法关联时用 `id:null`。
+- WSS bootstrap 帧（design §4.4：`conex/hello`、`conex/ready` 请求）的 `id` 适用同一条款：必须是同规则 ULID。server 必须拒绝非 ULID（或非字符串）请求 id；ready 请求复用 hello 结果回显的 id，不得另铸新 id；ready 结果的 `id` 必须与 ready 请求一致，客户端按此关联校验。
 - 顶层只允许 `jsonrpc/id/method/params/result/error`；未知字段与重复字段一律拒绝（重复键不得先被 map 覆盖）。
 - 不支持 JSON-RPC batch；收到数组直接拒绝，不执行其中任何一项。
 - `method` 不能与 `result`/`error` 同时出现；`success`/`error` 不能同时出现。
@@ -74,4 +75,11 @@ Notification { jsonrpc:"2.0", method, params }
 ## 6. 验证
 
 `cargo test -p conex-proto --test wire` 读取 `conformance/vectors/p0/wire.json`；
-TS 端 `sdk/typescript/tests/wire.test.ts` 校验生成的 `ErrorCode` 枚举与同一张数值表一致。
+TS 端 `sdk/typescript/tests/wire.test.ts` 校验生成的 `ErrorCode` 枚举与同一张数值表一致；
+WSS bootstrap 帧的 id 条款（ULID 单源、ready 复用与关联校验）由
+`cargo test -p conex-core --lib transport_ws` 与 `sdk/typescript/tests/ws-client.test.ts`
+钉住，证据见 `docs/verification/handshake-single-source.md`。
+WSS bootstrap 握手的行为向量（真实状态机生成，Rust/TS 两侧消费）在
+`conformance/vectors/p0/handshake.json`，消费方为
+`cargo test -p conex-core --test handshake_vectors` 与
+`sdk/typescript/tests/handshake-vectors.test.ts`（刀8b）。

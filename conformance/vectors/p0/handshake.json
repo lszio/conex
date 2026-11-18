@@ -1,0 +1,1077 @@
+{
+  "cases": [
+    {
+      "mode": "legacy",
+      "name": "legacy_server_handshake_accepts",
+      "preamble": [],
+      "setup": {
+        "identity": {
+          "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+          "peerId": "hub-a",
+          "tenantId": "tenant-a"
+        },
+        "limits": null,
+        "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+        "plane": "broker",
+        "profiles": [
+          "conex-jsonrpc2-wss"
+        ],
+        "provides": [
+          "source/list",
+          "source/read"
+        ]
+      },
+      "side": "server",
+      "steps": [
+        {
+          "in": {
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "jsonrpc": "2.0",
+            "method": "conex/hello",
+            "params": {
+              "plane": "broker",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [],
+              "requires": []
+            }
+          },
+          "out": {
+            "frame": {
+              "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+              "jsonrpc": "2.0",
+              "result": {
+                "limits": {
+                  "maxFrameBytes": 1048576,
+                  "maxInflight": 4,
+                  "maxQueuedBytes": 8388608,
+                  "timeoutMs": 8000
+                },
+                "linkIdentity": {
+                  "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+                  "peerId": "hub-a",
+                  "tenantId": "tenant-a"
+                },
+                "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+                "plane": "broker",
+                "profileId": "conex-jsonrpc2-wss",
+                "provides": [
+                  "source/list",
+                  "source/read"
+                ],
+                "requires": []
+              }
+            },
+            "kind": "frame"
+          }
+        },
+        {
+          "in": {
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "jsonrpc": "2.0",
+            "method": "conex/ready",
+            "params": {
+              "limits": {
+                "maxFrameBytes": 1048576,
+                "maxInflight": 4,
+                "maxQueuedBytes": 8388608,
+                "timeoutMs": 8000
+              },
+              "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+              "plane": "broker",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "source/list",
+                "source/read"
+              ]
+            }
+          },
+          "out": {
+            "frame": {
+              "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+              "jsonrpc": "2.0",
+              "result": {
+                "limits": {
+                  "maxFrameBytes": 1048576,
+                  "maxInflight": 4,
+                  "maxQueuedBytes": 8388608,
+                  "timeoutMs": 8000
+                },
+                "linkIdentity": {
+                  "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+                  "peerId": "hub-a",
+                  "tenantId": "tenant-a"
+                },
+                "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+                "plane": "broker",
+                "profileId": "conex-jsonrpc2-wss",
+                "provides": [
+                  "source/list",
+                  "source/read"
+                ],
+                "requires": []
+              }
+            },
+            "kind": "frame"
+          }
+        }
+      ],
+      "summary": "legacy 全握手:hello→结果、ready→结果,帧为真实实现的逐字节输出"
+    },
+    {
+      "mode": "s1",
+      "name": "s1_server_handshake_accepts",
+      "preamble": [],
+      "setup": {
+        "identity": {
+          "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+          "peerId": "node-a",
+          "tenantId": "tenant-a"
+        },
+        "limits": {
+          "maxFrameBytes": 262144,
+          "maxInflight": 16,
+          "maxModules": 16,
+          "maxQueuedBytes": 1048576,
+          "maxSubscriptions": 16,
+          "timeoutMs": 5000
+        },
+        "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+        "plane": "broker",
+        "profiles": [
+          "conex-jsonrpc2-wss"
+        ],
+        "provides": [
+          "module/list",
+          "module/invoke",
+          "module/cancel",
+          "state/subscribe",
+          "state/unsubscribe",
+          "module/register",
+          "module/unregister"
+        ]
+      },
+      "side": "server",
+      "steps": [
+        {
+          "in": {
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "jsonrpc": "2.0",
+            "method": "conex/hello",
+            "params": {
+              "plane": "broker",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "module/invoke",
+                "module/cancel",
+                "state/subscribe",
+                "state/unsubscribe"
+              ],
+              "requires": [
+                "module/invoke"
+              ]
+            }
+          },
+          "out": {
+            "frame": {
+              "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+              "jsonrpc": "2.0",
+              "result": {
+                "bindingId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+                "expiresInMs": 0,
+                "limits": {
+                  "maxFrameBytes": 262144,
+                  "maxInflight": 16,
+                  "maxModules": 16,
+                  "maxQueuedBytes": 1048576,
+                  "maxSubscriptions": 16,
+                  "timeoutMs": 5000
+                },
+                "plane": "PLANE_BROKER",
+                "profileId": "conex-jsonrpc2-wss",
+                "provides": [
+                  "module/cancel",
+                  "module/invoke",
+                  "module/list",
+                  "module/register",
+                  "module/unregister",
+                  "state/subscribe",
+                  "state/unsubscribe"
+                ]
+              }
+            },
+            "kind": "frame"
+          }
+        },
+        {
+          "in": {
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "jsonrpc": "2.0",
+            "method": "conex/ready",
+            "params": {
+              "limits": {
+                "maxFrameBytes": 131072,
+                "maxInflight": 16,
+                "maxModules": 16,
+                "maxQueuedBytes": 1048576,
+                "maxSubscriptions": 16,
+                "timeoutMs": 4000
+              },
+              "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+              "plane": "broker",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "module/invoke",
+                "module/cancel",
+                "state/subscribe",
+                "state/unsubscribe"
+              ]
+            }
+          },
+          "out": {
+            "frame": {
+              "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+              "jsonrpc": "2.0",
+              "result": {
+                "limits": {
+                  "maxFrameBytes": 131072,
+                  "maxInflight": 16,
+                  "maxModules": 16,
+                  "maxQueuedBytes": 1048576,
+                  "maxSubscriptions": 16,
+                  "timeoutMs": 4000
+                },
+                "linkIdentity": {
+                  "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+                  "peerId": "node-a",
+                  "tenantId": "tenant-a"
+                },
+                "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+                "plane": "PLANE_BROKER",
+                "profileId": "conex-jsonrpc2-wss",
+                "provides": [
+                  "module/cancel",
+                  "module/invoke",
+                  "module/list",
+                  "module/register",
+                  "module/unregister",
+                  "state/subscribe",
+                  "state/unsubscribe"
+                ]
+              }
+            },
+            "kind": "frame"
+          }
+        }
+      ],
+      "summary": "S1 全握手:pbjson 投影(bindingId/PLANE_BROKER/linkIdentity),ready 提案为客户端上限下取"
+    },
+    {
+      "mode": "legacy",
+      "name": "legacy_server_hello_rejects_missing_id",
+      "preamble": [],
+      "setup": {
+        "identity": {
+          "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+          "peerId": "hub-a",
+          "tenantId": "tenant-a"
+        },
+        "limits": null,
+        "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+        "plane": "broker",
+        "profiles": [
+          "conex-jsonrpc2-wss"
+        ],
+        "provides": [
+          "source/list",
+          "source/read"
+        ]
+      },
+      "side": "server",
+      "steps": [
+        {
+          "in": {
+            "jsonrpc": "2.0",
+            "method": "conex/hello",
+            "params": {
+              "plane": "broker",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [],
+              "requires": []
+            }
+          },
+          "out": {
+            "error": "malformed_envelope",
+            "kind": "error",
+            "message": "malformed bootstrap envelope: bootstrap request/response requires an id"
+          }
+        }
+      ],
+      "summary": "hello 请求缺 id → malformed_envelope(bootstrap 帧必须有非空 id)"
+    },
+    {
+      "mode": "legacy",
+      "name": "legacy_server_hello_rejects_non_ulid_id",
+      "preamble": [],
+      "setup": {
+        "identity": {
+          "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+          "peerId": "hub-a",
+          "tenantId": "tenant-a"
+        },
+        "limits": null,
+        "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+        "plane": "broker",
+        "profiles": [
+          "conex-jsonrpc2-wss"
+        ],
+        "provides": [
+          "source/list",
+          "source/read"
+        ]
+      },
+      "side": "server",
+      "steps": [
+        {
+          "in": {
+            "id": "not-a-ulid",
+            "jsonrpc": "2.0",
+            "method": "conex/hello",
+            "params": {
+              "plane": "broker",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [],
+              "requires": []
+            }
+          },
+          "out": {
+            "error": "malformed_envelope",
+            "kind": "error",
+            "message": "malformed bootstrap envelope: bootstrap request id must be a ULID"
+          }
+        }
+      ],
+      "summary": "hello 请求 id 非 ULID → malformed_envelope(p0-wire §1 bootstrap id 条款)"
+    },
+    {
+      "mode": "legacy",
+      "name": "legacy_server_ready_rejects_negotiation_id_mismatch",
+      "preamble": [
+        {
+          "frame": {
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "jsonrpc": "2.0",
+            "method": "conex/hello",
+            "params": {
+              "plane": "broker",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [],
+              "requires": []
+            }
+          }
+        }
+      ],
+      "setup": {
+        "identity": {
+          "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+          "peerId": "hub-a",
+          "tenantId": "tenant-a"
+        },
+        "limits": null,
+        "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+        "plane": "broker",
+        "profiles": [
+          "conex-jsonrpc2-wss"
+        ],
+        "provides": [
+          "source/list",
+          "source/read"
+        ]
+      },
+      "side": "server",
+      "steps": [
+        {
+          "in": {
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "jsonrpc": "2.0",
+            "method": "conex/ready",
+            "params": {
+              "limits": {
+                "maxFrameBytes": 1048576,
+                "maxInflight": 4,
+                "maxQueuedBytes": 8388608,
+                "timeoutMs": 8000
+              },
+              "negotiationId": "spoofed",
+              "plane": "broker",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "source/list",
+                "source/read"
+              ]
+            }
+          },
+          "out": {
+            "error": "negotiation_id_mismatch",
+            "kind": "error",
+            "message": "ready negotiation id mismatch"
+          }
+        }
+      ],
+      "summary": "ready 的 negotiationId 与服务器一次性 id 不符 → negotiation_id_mismatch"
+    },
+    {
+      "mode": "s1",
+      "name": "s1_server_ready_rejects_raised_limits",
+      "preamble": [
+        {
+          "frame": {
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "jsonrpc": "2.0",
+            "method": "conex/hello",
+            "params": {
+              "plane": "broker",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "module/invoke",
+                "module/cancel",
+                "state/subscribe",
+                "state/unsubscribe"
+              ],
+              "requires": [
+                "module/invoke"
+              ]
+            }
+          }
+        }
+      ],
+      "setup": {
+        "identity": {
+          "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+          "peerId": "node-a",
+          "tenantId": "tenant-a"
+        },
+        "limits": {
+          "maxFrameBytes": 262144,
+          "maxInflight": 16,
+          "maxModules": 16,
+          "maxQueuedBytes": 1048576,
+          "maxSubscriptions": 16,
+          "timeoutMs": 5000
+        },
+        "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+        "plane": "broker",
+        "profiles": [
+          "conex-jsonrpc2-wss"
+        ],
+        "provides": [
+          "module/list",
+          "module/invoke",
+          "module/cancel",
+          "state/subscribe",
+          "state/unsubscribe",
+          "module/register",
+          "module/unregister"
+        ]
+      },
+      "side": "server",
+      "steps": [
+        {
+          "in": {
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "jsonrpc": "2.0",
+            "method": "conex/ready",
+            "params": {
+              "limits": {
+                "maxFrameBytes": 262145,
+                "maxInflight": 16,
+                "maxModules": 16,
+                "maxQueuedBytes": 1048576,
+                "maxSubscriptions": 16,
+                "timeoutMs": 4000
+              },
+              "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+              "plane": "broker",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "module/invoke",
+                "module/cancel",
+                "state/subscribe",
+                "state/unsubscribe"
+              ]
+            }
+          },
+          "out": {
+            "error": "limits_mismatch",
+            "kind": "error",
+            "message": "negotiated limits mismatch"
+          }
+        }
+      ],
+      "summary": "S1 ready 把 maxFrameBytes 抬到 offer 之上(262145>262144)→ limits_mismatch(「回包不升」)"
+    },
+    {
+      "mode": "legacy",
+      "name": "legacy_client_handshake_accepts",
+      "preamble": [],
+      "setup": {
+        "clientLimits": null,
+        "helloId": "@helloId",
+        "plane": "broker",
+        "profile": "conex-jsonrpc2-wss",
+        "provides": [],
+        "requires": []
+      },
+      "side": "client",
+      "steps": [
+        {
+          "in": {
+            "id": "@helloId",
+            "jsonrpc": "2.0",
+            "result": {
+              "limits": {
+                "maxFrameBytes": 1048576,
+                "maxInflight": 4,
+                "maxQueuedBytes": 8388608,
+                "timeoutMs": 8000
+              },
+              "linkIdentity": {
+                "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+                "peerId": "hub-a",
+                "tenantId": "tenant-a"
+              },
+              "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+              "plane": "broker",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "source/list",
+                "source/read"
+              ],
+              "requires": []
+            }
+          },
+          "out": {
+            "frame": {
+              "id": "@helloId",
+              "jsonrpc": "2.0",
+              "method": "conex/ready",
+              "params": {
+                "limits": {
+                  "maxFrameBytes": 1048576,
+                  "maxInflight": 4,
+                  "maxQueuedBytes": 8388608,
+                  "timeoutMs": 8000
+                },
+                "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+                "plane": "broker",
+                "profileId": "conex-jsonrpc2-wss",
+                "provides": [
+                  "source/list",
+                  "source/read"
+                ]
+              }
+            },
+            "kind": "frame"
+          }
+        },
+        {
+          "in": {
+            "id": "@helloId",
+            "jsonrpc": "2.0",
+            "result": {
+              "limits": {
+                "maxFrameBytes": 1048576,
+                "maxInflight": 4,
+                "maxQueuedBytes": 8388608,
+                "timeoutMs": 8000
+              },
+              "linkIdentity": {
+                "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+                "peerId": "hub-a",
+                "tenantId": "tenant-a"
+              },
+              "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+              "plane": "broker",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "source/list",
+                "source/read"
+              ],
+              "requires": []
+            }
+          },
+          "out": {
+            "kind": "complete"
+          }
+        }
+      ],
+      "summary": "legacy 客户端:hello 结果→ready 帧(回显服务器 provides/limits,id 复用)、ready 结果→完成"
+    },
+    {
+      "mode": "s1",
+      "name": "s1_client_handshake_lowers_limits_and_reuses_id",
+      "preamble": [],
+      "setup": {
+        "clientLimits": {
+          "maxFrameBytes": 131072,
+          "maxInflight": 16,
+          "maxModules": 16,
+          "maxQueuedBytes": 1048576,
+          "maxSubscriptions": 16,
+          "timeoutMs": 4000
+        },
+        "helloId": "@helloId",
+        "plane": "broker",
+        "profile": "conex-jsonrpc2-wss",
+        "provides": [
+          "module/invoke",
+          "module/cancel",
+          "state/subscribe",
+          "state/unsubscribe"
+        ],
+        "requires": [
+          "module/invoke"
+        ]
+      },
+      "side": "client",
+      "steps": [
+        {
+          "in": {
+            "id": "@helloId",
+            "jsonrpc": "2.0",
+            "result": {
+              "bindingId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+              "expiresInMs": 0,
+              "limits": {
+                "maxFrameBytes": 262144,
+                "maxInflight": 16,
+                "maxModules": 16,
+                "maxQueuedBytes": 1048576,
+                "maxSubscriptions": 16,
+                "timeoutMs": 5000
+              },
+              "plane": "PLANE_BROKER",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "module/cancel",
+                "module/invoke",
+                "module/list",
+                "module/register",
+                "module/unregister",
+                "state/subscribe",
+                "state/unsubscribe"
+              ]
+            }
+          },
+          "out": {
+            "frame": {
+              "id": "@helloId",
+              "jsonrpc": "2.0",
+              "method": "conex/ready",
+              "params": {
+                "limits": {
+                  "maxFrameBytes": 131072,
+                  "maxInflight": 16,
+                  "maxModules": 16,
+                  "maxQueuedBytes": 1048576,
+                  "maxSubscriptions": 16,
+                  "timeoutMs": 4000
+                },
+                "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+                "plane": "broker",
+                "profileId": "conex-jsonrpc2-wss",
+                "provides": [
+                  "module/invoke",
+                  "module/cancel",
+                  "state/subscribe",
+                  "state/unsubscribe"
+                ]
+              }
+            },
+            "kind": "frame"
+          }
+        },
+        {
+          "in": {
+            "id": "@helloId",
+            "jsonrpc": "2.0",
+            "result": {
+              "limits": {
+                "maxFrameBytes": 131072,
+                "maxInflight": 16,
+                "maxModules": 16,
+                "maxQueuedBytes": 1048576,
+                "maxSubscriptions": 16,
+                "timeoutMs": 4000
+              },
+              "linkIdentity": {
+                "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+                "peerId": "node-a",
+                "tenantId": "tenant-a"
+              },
+              "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+              "plane": "PLANE_BROKER",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "module/cancel",
+                "module/invoke",
+                "module/list",
+                "module/register",
+                "module/unregister",
+                "state/subscribe",
+                "state/unsubscribe"
+              ]
+            }
+          },
+          "out": {
+            "kind": "complete"
+          }
+        }
+      ],
+      "summary": "S1 客户端(刀8a 对齐场景):id 复用 + lower_limits(client, offer) + 客户端自身 provides 集合"
+    },
+    {
+      "mode": "legacy",
+      "name": "legacy_client_rejects_hello_result_id_mismatch",
+      "preamble": [],
+      "setup": {
+        "clientLimits": null,
+        "helloId": "@helloId",
+        "plane": "broker",
+        "profile": "conex-jsonrpc2-wss",
+        "provides": [],
+        "requires": []
+      },
+      "side": "client",
+      "steps": [
+        {
+          "in": {
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+            "jsonrpc": "2.0",
+            "result": {
+              "limits": {
+                "maxFrameBytes": 1048576,
+                "maxInflight": 4,
+                "maxQueuedBytes": 8388608,
+                "timeoutMs": 8000
+              },
+              "linkIdentity": {
+                "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+                "peerId": "hub-a",
+                "tenantId": "tenant-a"
+              },
+              "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+              "plane": "broker",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "source/list",
+                "source/read"
+              ],
+              "requires": []
+            }
+          },
+          "out": {
+            "error": "hello_result_id_mismatch",
+            "kind": "error",
+            "message": "hello result id mismatch"
+          }
+        }
+      ],
+      "summary": "hello 结果 id 换成另一合法 ULID → hello_result_id_mismatch(TS routeHandshake 同语义)"
+    },
+    {
+      "mode": "legacy",
+      "name": "legacy_client_rejects_ready_result_id_mismatch",
+      "preamble": [],
+      "setup": {
+        "clientLimits": null,
+        "helloId": "@helloId",
+        "plane": "broker",
+        "profile": "conex-jsonrpc2-wss",
+        "provides": [],
+        "requires": []
+      },
+      "side": "client",
+      "steps": [
+        {
+          "in": {
+            "id": "@helloId",
+            "jsonrpc": "2.0",
+            "result": {
+              "limits": {
+                "maxFrameBytes": 1048576,
+                "maxInflight": 4,
+                "maxQueuedBytes": 8388608,
+                "timeoutMs": 8000
+              },
+              "linkIdentity": {
+                "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+                "peerId": "hub-a",
+                "tenantId": "tenant-a"
+              },
+              "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+              "plane": "broker",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "source/list",
+                "source/read"
+              ],
+              "requires": []
+            }
+          },
+          "out": {
+            "frame": {
+              "id": "@helloId",
+              "jsonrpc": "2.0",
+              "method": "conex/ready",
+              "params": {
+                "limits": {
+                  "maxFrameBytes": 1048576,
+                  "maxInflight": 4,
+                  "maxQueuedBytes": 8388608,
+                  "timeoutMs": 8000
+                },
+                "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+                "plane": "broker",
+                "profileId": "conex-jsonrpc2-wss",
+                "provides": [
+                  "source/list",
+                  "source/read"
+                ]
+              }
+            },
+            "kind": "frame"
+          }
+        },
+        {
+          "in": {
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+            "jsonrpc": "2.0",
+            "result": {
+              "limits": {
+                "maxFrameBytes": 1048576,
+                "maxInflight": 4,
+                "maxQueuedBytes": 8388608,
+                "timeoutMs": 8000
+              },
+              "linkIdentity": {
+                "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+                "peerId": "hub-a",
+                "tenantId": "tenant-a"
+              },
+              "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+              "plane": "broker",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "source/list",
+                "source/read"
+              ],
+              "requires": []
+            }
+          },
+          "out": {
+            "error": "ready_result_id_mismatch",
+            "kind": "error",
+            "message": "ready result id mismatch"
+          }
+        }
+      ],
+      "summary": "ready 结果 id 换成另一合法 ULID → ready_result_id_mismatch(ready 帧 id 复用仍被断言)"
+    },
+    {
+      "mode": "s1",
+      "name": "s1_client_rejects_non_ulid_binding",
+      "preamble": [],
+      "setup": {
+        "clientLimits": {
+          "maxFrameBytes": 131072,
+          "maxInflight": 16,
+          "maxModules": 16,
+          "maxQueuedBytes": 1048576,
+          "maxSubscriptions": 16,
+          "timeoutMs": 4000
+        },
+        "helloId": "@helloId",
+        "plane": "broker",
+        "profile": "conex-jsonrpc2-wss",
+        "provides": [
+          "module/invoke",
+          "module/cancel",
+          "state/subscribe",
+          "state/unsubscribe"
+        ],
+        "requires": [
+          "module/invoke"
+        ]
+      },
+      "side": "client",
+      "steps": [
+        {
+          "in": {
+            "id": "@helloId",
+            "jsonrpc": "2.0",
+            "result": {
+              "bindingId": "not-a-ulid",
+              "expiresInMs": 0,
+              "limits": {
+                "maxFrameBytes": 262144,
+                "maxInflight": 16,
+                "maxModules": 16,
+                "maxQueuedBytes": 1048576,
+                "maxSubscriptions": 16,
+                "timeoutMs": 5000
+              },
+              "plane": "PLANE_BROKER",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "module/cancel",
+                "module/invoke",
+                "module/list",
+                "module/register",
+                "module/unregister",
+                "state/subscribe",
+                "state/unsubscribe"
+              ]
+            }
+          },
+          "out": {
+            "error": "malformed_envelope",
+            "kind": "error",
+            "message": "malformed bootstrap envelope: S1 bindingId must be a ULID"
+          }
+        }
+      ],
+      "summary": "S1 hello 结果 bindingId 非 ULID → malformed_envelope(S1 binding 必为 ULID)"
+    },
+    {
+      "mode": "s1",
+      "name": "s1_client_rejects_raised_ready_result_limits",
+      "preamble": [],
+      "setup": {
+        "clientLimits": {
+          "maxFrameBytes": 131072,
+          "maxInflight": 16,
+          "maxModules": 16,
+          "maxQueuedBytes": 1048576,
+          "maxSubscriptions": 16,
+          "timeoutMs": 4000
+        },
+        "helloId": "@helloId",
+        "plane": "broker",
+        "profile": "conex-jsonrpc2-wss",
+        "provides": [
+          "module/invoke",
+          "module/cancel",
+          "state/subscribe",
+          "state/unsubscribe"
+        ],
+        "requires": [
+          "module/invoke"
+        ]
+      },
+      "side": "client",
+      "steps": [
+        {
+          "in": {
+            "id": "@helloId",
+            "jsonrpc": "2.0",
+            "result": {
+              "bindingId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+              "expiresInMs": 0,
+              "limits": {
+                "maxFrameBytes": 262144,
+                "maxInflight": 16,
+                "maxModules": 16,
+                "maxQueuedBytes": 1048576,
+                "maxSubscriptions": 16,
+                "timeoutMs": 5000
+              },
+              "plane": "PLANE_BROKER",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "module/cancel",
+                "module/invoke",
+                "module/list",
+                "module/register",
+                "module/unregister",
+                "state/subscribe",
+                "state/unsubscribe"
+              ]
+            }
+          },
+          "out": {
+            "frame": {
+              "id": "@helloId",
+              "jsonrpc": "2.0",
+              "method": "conex/ready",
+              "params": {
+                "limits": {
+                  "maxFrameBytes": 131072,
+                  "maxInflight": 16,
+                  "maxModules": 16,
+                  "maxQueuedBytes": 1048576,
+                  "maxSubscriptions": 16,
+                  "timeoutMs": 4000
+                },
+                "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+                "plane": "broker",
+                "profileId": "conex-jsonrpc2-wss",
+                "provides": [
+                  "module/invoke",
+                  "module/cancel",
+                  "state/subscribe",
+                  "state/unsubscribe"
+                ]
+              }
+            },
+            "kind": "frame"
+          }
+        },
+        {
+          "in": {
+            "id": "@helloId",
+            "jsonrpc": "2.0",
+            "result": {
+              "limits": {
+                "maxFrameBytes": 262145,
+                "maxInflight": 16,
+                "maxModules": 16,
+                "maxQueuedBytes": 1048576,
+                "maxSubscriptions": 16,
+                "timeoutMs": 4000
+              },
+              "linkIdentity": {
+                "linkId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+                "peerId": "node-a",
+                "tenantId": "tenant-a"
+              },
+              "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FBB",
+              "plane": "PLANE_BROKER",
+              "profileId": "conex-jsonrpc2-wss",
+              "provides": [
+                "module/cancel",
+                "module/invoke",
+                "module/list",
+                "module/register",
+                "module/unregister",
+                "state/subscribe",
+                "state/unsubscribe"
+              ]
+            }
+          },
+          "out": {
+            "error": "limits_mismatch",
+            "kind": "error",
+            "message": "negotiated limits mismatch"
+          }
+        }
+      ],
+      "summary": "ready 结果把 maxFrameBytes 抬到 offer 之上 → limits_mismatch(TS 同语义拒绝)"
+    }
+  ],
+  "conventions": {
+    "@helloId": "Placeholder for the client hello request id (a Crockford ULID). The Rust consumer pins it via ClientHandshake::with_id_source and substitutes it; the TS consumer substitutes the id the SDK actually minted. Server-generated negotiation/binding ids are concrete literals and are never substituted.",
+    "errors": "out.error names map BootstrapError variants; out.message is the Display text the Rust core produces. TS consumers assert rejection (ConexError code -32600) instead of the Rust variant name."
+  },
+  "source": "Generated by the Rust core handshake state machine (crates/conex-core/src/transport_ws). Regenerate: cargo test -p conex-core --test handshake_vectors -- --ignored regenerate_handshake_vectors",
+  "title": "WSS bootstrap handshake vectors (刀8b C2)"
+}

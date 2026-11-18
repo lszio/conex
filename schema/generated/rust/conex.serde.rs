@@ -5104,6 +5104,212 @@ impl<'de> serde::Deserialize<'de> for AgentGap {
         deserializer.deserialize_struct("conex.AgentGap", FIELDS, GeneratedVisitor)
     }
 }
+impl serde::Serialize for AgentHeartbeatRequest {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.agent_id.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("conex.AgentHeartbeatRequest", len)?;
+        if !self.agent_id.is_empty() {
+            struct_ser.serialize_field("agentId", &self.agent_id)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AgentHeartbeatRequest {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "agent_id",
+            "agentId",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            AgentId,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl serde::de::Visitor<'_> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "agentId" | "agent_id" => Ok(GeneratedField::AgentId),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AgentHeartbeatRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct conex.AgentHeartbeatRequest")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AgentHeartbeatRequest, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut agent_id__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::AgentId => {
+                            if agent_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("agentId"));
+                            }
+                            agent_id__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(AgentHeartbeatRequest {
+                    agent_id: agent_id__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("conex.AgentHeartbeatRequest", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AgentHeartbeatResult {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.agent_id.is_empty() {
+            len += 1;
+        }
+        if self.heartbeat_at_ms != 0 {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("conex.AgentHeartbeatResult", len)?;
+        if !self.agent_id.is_empty() {
+            struct_ser.serialize_field("agentId", &self.agent_id)?;
+        }
+        if self.heartbeat_at_ms != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("heartbeatAtMs", ToString::to_string(&self.heartbeat_at_ms).as_str())?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AgentHeartbeatResult {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "agent_id",
+            "agentId",
+            "heartbeat_at_ms",
+            "heartbeatAtMs",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            AgentId,
+            HeartbeatAtMs,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl serde::de::Visitor<'_> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "agentId" | "agent_id" => Ok(GeneratedField::AgentId),
+                            "heartbeatAtMs" | "heartbeat_at_ms" => Ok(GeneratedField::HeartbeatAtMs),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AgentHeartbeatResult;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct conex.AgentHeartbeatResult")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AgentHeartbeatResult, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut agent_id__ = None;
+                let mut heartbeat_at_ms__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::AgentId => {
+                            if agent_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("agentId"));
+                            }
+                            agent_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::HeartbeatAtMs => {
+                            if heartbeat_at_ms__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("heartbeatAtMs"));
+                            }
+                            heartbeat_at_ms__ = 
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                    }
+                }
+                Ok(AgentHeartbeatResult {
+                    agent_id: agent_id__.unwrap_or_default(),
+                    heartbeat_at_ms: heartbeat_at_ms__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("conex.AgentHeartbeatResult", FIELDS, GeneratedVisitor)
+    }
+}
 impl serde::Serialize for AgentHistoryInfo {
     #[allow(deprecated)]
     fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
@@ -7240,13 +7446,7 @@ impl serde::Serialize for AgentRegisterRequest {
         if !self.agent_id.is_empty() {
             len += 1;
         }
-        if !self.tenant_id.is_empty() {
-            len += 1;
-        }
         if !self.endpoints.is_empty() {
-            len += 1;
-        }
-        if !self.provides.is_empty() {
             len += 1;
         }
         if self.host_origin.is_some() {
@@ -7256,14 +7456,8 @@ impl serde::Serialize for AgentRegisterRequest {
         if !self.agent_id.is_empty() {
             struct_ser.serialize_field("agentId", &self.agent_id)?;
         }
-        if !self.tenant_id.is_empty() {
-            struct_ser.serialize_field("tenantId", &self.tenant_id)?;
-        }
         if !self.endpoints.is_empty() {
             struct_ser.serialize_field("endpoints", &self.endpoints)?;
-        }
-        if !self.provides.is_empty() {
-            struct_ser.serialize_field("provides", &self.provides)?;
         }
         if let Some(v) = self.host_origin.as_ref() {
             struct_ser.serialize_field("hostOrigin", v)?;
@@ -7280,10 +7474,7 @@ impl<'de> serde::Deserialize<'de> for AgentRegisterRequest {
         const FIELDS: &[&str] = &[
             "agent_id",
             "agentId",
-            "tenant_id",
-            "tenantId",
             "endpoints",
-            "provides",
             "host_origin",
             "hostOrigin",
         ];
@@ -7291,9 +7482,7 @@ impl<'de> serde::Deserialize<'de> for AgentRegisterRequest {
         #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             AgentId,
-            TenantId,
             Endpoints,
-            Provides,
             HostOrigin,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
@@ -7317,9 +7506,7 @@ impl<'de> serde::Deserialize<'de> for AgentRegisterRequest {
                     {
                         match value {
                             "agentId" | "agent_id" => Ok(GeneratedField::AgentId),
-                            "tenantId" | "tenant_id" => Ok(GeneratedField::TenantId),
                             "endpoints" => Ok(GeneratedField::Endpoints),
-                            "provides" => Ok(GeneratedField::Provides),
                             "hostOrigin" | "host_origin" => Ok(GeneratedField::HostOrigin),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
                         }
@@ -7341,9 +7528,7 @@ impl<'de> serde::Deserialize<'de> for AgentRegisterRequest {
                     V: serde::de::MapAccess<'de>,
             {
                 let mut agent_id__ = None;
-                let mut tenant_id__ = None;
                 let mut endpoints__ = None;
-                let mut provides__ = None;
                 let mut host_origin__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
@@ -7353,23 +7538,11 @@ impl<'de> serde::Deserialize<'de> for AgentRegisterRequest {
                             }
                             agent_id__ = Some(map_.next_value()?);
                         }
-                        GeneratedField::TenantId => {
-                            if tenant_id__.is_some() {
-                                return Err(serde::de::Error::duplicate_field("tenantId"));
-                            }
-                            tenant_id__ = Some(map_.next_value()?);
-                        }
                         GeneratedField::Endpoints => {
                             if endpoints__.is_some() {
                                 return Err(serde::de::Error::duplicate_field("endpoints"));
                             }
                             endpoints__ = Some(map_.next_value()?);
-                        }
-                        GeneratedField::Provides => {
-                            if provides__.is_some() {
-                                return Err(serde::de::Error::duplicate_field("provides"));
-                            }
-                            provides__ = Some(map_.next_value()?);
                         }
                         GeneratedField::HostOrigin => {
                             if host_origin__.is_some() {
@@ -7381,9 +7554,7 @@ impl<'de> serde::Deserialize<'de> for AgentRegisterRequest {
                 }
                 Ok(AgentRegisterRequest {
                     agent_id: agent_id__.unwrap_or_default(),
-                    tenant_id: tenant_id__.unwrap_or_default(),
                     endpoints: endpoints__.unwrap_or_default(),
-                    provides: provides__.unwrap_or_default(),
                     host_origin: host_origin__,
                 })
             }
@@ -7402,7 +7573,7 @@ impl serde::Serialize for AgentRegisterResult {
         if !self.agent_id.is_empty() {
             len += 1;
         }
-        if !self.link_id.is_empty() {
+        if self.generation != 0. {
             len += 1;
         }
         if !self.accepted_endpoint_ids.is_empty() {
@@ -7415,8 +7586,8 @@ impl serde::Serialize for AgentRegisterResult {
         if !self.agent_id.is_empty() {
             struct_ser.serialize_field("agentId", &self.agent_id)?;
         }
-        if !self.link_id.is_empty() {
-            struct_ser.serialize_field("linkId", &self.link_id)?;
+        if self.generation != 0. {
+            struct_ser.serialize_field("generation", &self.generation)?;
         }
         if !self.accepted_endpoint_ids.is_empty() {
             struct_ser.serialize_field("acceptedEndpointIds", &self.accepted_endpoint_ids)?;
@@ -7436,8 +7607,7 @@ impl<'de> serde::Deserialize<'de> for AgentRegisterResult {
         const FIELDS: &[&str] = &[
             "agent_id",
             "agentId",
-            "link_id",
-            "linkId",
+            "generation",
             "accepted_endpoint_ids",
             "acceptedEndpointIds",
             "rejected_capabilities",
@@ -7447,7 +7617,7 @@ impl<'de> serde::Deserialize<'de> for AgentRegisterResult {
         #[allow(clippy::enum_variant_names)]
         enum GeneratedField {
             AgentId,
-            LinkId,
+            Generation,
             AcceptedEndpointIds,
             RejectedCapabilities,
         }
@@ -7472,7 +7642,7 @@ impl<'de> serde::Deserialize<'de> for AgentRegisterResult {
                     {
                         match value {
                             "agentId" | "agent_id" => Ok(GeneratedField::AgentId),
-                            "linkId" | "link_id" => Ok(GeneratedField::LinkId),
+                            "generation" => Ok(GeneratedField::Generation),
                             "acceptedEndpointIds" | "accepted_endpoint_ids" => Ok(GeneratedField::AcceptedEndpointIds),
                             "rejectedCapabilities" | "rejected_capabilities" => Ok(GeneratedField::RejectedCapabilities),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
@@ -7495,7 +7665,7 @@ impl<'de> serde::Deserialize<'de> for AgentRegisterResult {
                     V: serde::de::MapAccess<'de>,
             {
                 let mut agent_id__ = None;
-                let mut link_id__ = None;
+                let mut generation__ = None;
                 let mut accepted_endpoint_ids__ = None;
                 let mut rejected_capabilities__ = None;
                 while let Some(k) = map_.next_key()? {
@@ -7506,11 +7676,13 @@ impl<'de> serde::Deserialize<'de> for AgentRegisterResult {
                             }
                             agent_id__ = Some(map_.next_value()?);
                         }
-                        GeneratedField::LinkId => {
-                            if link_id__.is_some() {
-                                return Err(serde::de::Error::duplicate_field("linkId"));
+                        GeneratedField::Generation => {
+                            if generation__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("generation"));
                             }
-                            link_id__ = Some(map_.next_value()?);
+                            generation__ = 
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
                         }
                         GeneratedField::AcceptedEndpointIds => {
                             if accepted_endpoint_ids__.is_some() {
@@ -7528,13 +7700,122 @@ impl<'de> serde::Deserialize<'de> for AgentRegisterResult {
                 }
                 Ok(AgentRegisterResult {
                     agent_id: agent_id__.unwrap_or_default(),
-                    link_id: link_id__.unwrap_or_default(),
+                    generation: generation__.unwrap_or_default(),
                     accepted_endpoint_ids: accepted_endpoint_ids__.unwrap_or_default(),
                     rejected_capabilities: rejected_capabilities__.unwrap_or_default(),
                 })
             }
         }
         deserializer.deserialize_struct("conex.AgentRegisterResult", FIELDS, GeneratedVisitor)
+    }
+}
+impl serde::Serialize for AgentRejectedEndpoint {
+    #[allow(deprecated)]
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeStruct;
+        let mut len = 0;
+        if !self.endpoint_id.is_empty() {
+            len += 1;
+        }
+        if !self.reason.is_empty() {
+            len += 1;
+        }
+        let mut struct_ser = serializer.serialize_struct("conex.AgentRejectedEndpoint", len)?;
+        if !self.endpoint_id.is_empty() {
+            struct_ser.serialize_field("endpointId", &self.endpoint_id)?;
+        }
+        if !self.reason.is_empty() {
+            struct_ser.serialize_field("reason", &self.reason)?;
+        }
+        struct_ser.end()
+    }
+}
+impl<'de> serde::Deserialize<'de> for AgentRejectedEndpoint {
+    #[allow(deprecated)]
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        const FIELDS: &[&str] = &[
+            "endpoint_id",
+            "endpointId",
+            "reason",
+        ];
+
+        #[allow(clippy::enum_variant_names)]
+        enum GeneratedField {
+            EndpointId,
+            Reason,
+        }
+        impl<'de> serde::Deserialize<'de> for GeneratedField {
+            fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
+            where
+                D: serde::Deserializer<'de>,
+            {
+                struct GeneratedVisitor;
+
+                impl serde::de::Visitor<'_> for GeneratedVisitor {
+                    type Value = GeneratedField;
+
+                    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                        write!(formatter, "expected one of: {:?}", &FIELDS)
+                    }
+
+                    #[allow(unused_variables)]
+                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    where
+                        E: serde::de::Error,
+                    {
+                        match value {
+                            "endpointId" | "endpoint_id" => Ok(GeneratedField::EndpointId),
+                            "reason" => Ok(GeneratedField::Reason),
+                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                        }
+                    }
+                }
+                deserializer.deserialize_identifier(GeneratedVisitor)
+            }
+        }
+        struct GeneratedVisitor;
+        impl<'de> serde::de::Visitor<'de> for GeneratedVisitor {
+            type Value = AgentRejectedEndpoint;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("struct conex.AgentRejectedEndpoint")
+            }
+
+            fn visit_map<V>(self, mut map_: V) -> std::result::Result<AgentRejectedEndpoint, V::Error>
+                where
+                    V: serde::de::MapAccess<'de>,
+            {
+                let mut endpoint_id__ = None;
+                let mut reason__ = None;
+                while let Some(k) = map_.next_key()? {
+                    match k {
+                        GeneratedField::EndpointId => {
+                            if endpoint_id__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("endpointId"));
+                            }
+                            endpoint_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::Reason => {
+                            if reason__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("reason"));
+                            }
+                            reason__ = Some(map_.next_value()?);
+                        }
+                    }
+                }
+                Ok(AgentRejectedEndpoint {
+                    endpoint_id: endpoint_id__.unwrap_or_default(),
+                    reason: reason__.unwrap_or_default(),
+                })
+            }
+        }
+        deserializer.deserialize_struct("conex.AgentRejectedEndpoint", FIELDS, GeneratedVisitor)
     }
 }
 impl serde::Serialize for AgentRelationshipListInput {

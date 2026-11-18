@@ -4,13 +4,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::{SinkExt, StreamExt};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::time::interval;
 use tokio_tungstenite::Connector;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
-use conex_core::transport_ws::{BootstrapFrame, BootstrapState, ClientHandshake, ProfileId};
+use conex_core::transport_ws::{
+    BootstrapFrame, BootstrapState, ClientHandshake, ProfileId, mint_ulid,
+};
 use conex_proto;
 use conex_provider_fs::FsRoot;
 use prost::Message as _;
@@ -20,8 +22,6 @@ use crate::config::{AgentConfig, EndpointConfig};
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 const RECONNECT_MAX_SECS: u64 = 30;
 const MAX_INFLIGHT_REQUESTS: usize = 8;
-const REGISTER_REQUEST_ID: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
-const HEARTBEAT_REQUEST_ID: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 
 pub async fn run(config: AgentConfig) -> Result<(), String> {
     // The approved token backend shares the canonical secret rules (this
@@ -95,6 +95,11 @@ async fn connect_once(config: &AgentConfig, token: &str) -> Result<(), String> {
         .collect::<HashSet<_>>()
         .into_iter()
         .collect::<Vec<_>>();
+    // Per-link request ids (p0-wire §1 id 条款): minted fresh from the shared
+    // ULID source for every connection instead of the fixed constants this
+    // link used to reuse across links and restarts.
+    let register_request_id = mint_ulid();
+    let heartbeat_request_id = mint_ulid();
     let mut handshake = ClientHandshake::new();
     // M3: agent links negotiate the protobuf binary profile — content slices
     // ride raw bytes end to end, never base64 strings.
@@ -141,34 +146,52 @@ async fn connect_once(config: &AgentConfig, token: &str) -> Result<(), String> {
     // Per-endpoint registration (plan M2): each configured endpoint is
     // claimed individually; the host reviews every claim and returns the
     // accepted set. Claims narrower than the host config are honored.
-    let registration = json!({
-        "agentId": config.agent_id,
-        "endpoints": config.endpoints.iter().map(|endpoint| json!({
-            "endpointId": endpoint.endpoint_id,
-            "root": endpoint.resources.first().cloned().unwrap_or_else(|| "*".into()),
-            "methods": endpoint.methods,
-        })).collect::<Vec<_>>(),
-        "hostOrigin": host_origin,
-    });
+    //
+    // 刀8b: the payload is the generated `conex.AgentRegisterRequest` — the
+    // single schema source — whose pbjson projection is byte-identical to the
+    // handwritten JSON it replaced (pinned by `runtime_tests`). The one
+    // visible difference, pbjson omitting empty repeated fields, is closed by
+    // the adapter below because the live wire always carries `endpoints` —
+    // including the degenerate empty config that the host refuses.
+    let registration = {
+        let mut value = serde_json::to_value(&conex_proto::AgentRegisterRequest {
+            agent_id: config.agent_id.clone(),
+            endpoints: config
+                .endpoints
+                .iter()
+                .map(|endpoint| conex_proto::AgentEndpoint {
+                    endpoint_id: endpoint.endpoint_id.clone(),
+                    root: endpoint
+                        .resources
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| "*".into()),
+                    methods: endpoint.methods.clone(),
+                })
+                .collect::<Vec<_>>(),
+            host_origin: Some(host_origin),
+        })
+        .map_err(|error| format!("serialize registration: {error}"))?;
+        if value.get("endpoints").is_none() {
+            value["endpoints"] = serde_json::json!([]);
+        }
+        value
+    };
     send_call(
         &mut socket,
         "agent/register",
         registration,
-        REGISTER_REQUEST_ID,
+        &register_request_id,
     )
     .await?;
-    let registered = await_response(&mut socket, REGISTER_REQUEST_ID).await?;
-    let accepted: HashSet<String> = registered
-        .get("acceptedEndpointIds")
-        .and_then(Value::as_array)
-        .map(|values| {
-            values
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
+    let registered = await_response(&mut socket, &register_request_id).await?;
+    // 刀8b: strict decode of the host's `conex.AgentRegisterResult` echo.
+    // A malformed result now fails the link instead of degrading to "no
+    // endpoints accepted"; the empty-accept rejection below keeps the same
+    // message for the shape a well-formed host sends on total refusal.
+    let registered: conex_proto::AgentRegisterResult = serde_json::from_value(registered)
+        .map_err(|error| format!("decode registration result: {error}"))?;
+    let accepted: HashSet<String> = registered.accepted_endpoint_ids.into_iter().collect();
     if accepted.is_empty() {
         return Err("registration accepted no endpoints".into());
     }
@@ -198,7 +221,13 @@ async fn connect_once(config: &AgentConfig, token: &str) -> Result<(), String> {
     loop {
         tokio::select! {
             _ = heartbeat.tick() => {
-                send_call(&mut socket, "agent/heartbeat", json!({"agentId": config.agent_id}), HEARTBEAT_REQUEST_ID).await?;
+                // 刀8b: generated `conex.AgentHeartbeatRequest` projection —
+                // `{"agentId": ...}` on the wire, exactly as before.
+                let heartbeat = serde_json::to_value(&conex_proto::AgentHeartbeatRequest {
+                    agent_id: config.agent_id.clone(),
+                })
+                .map_err(|error| format!("serialize heartbeat: {error}"))?;
+                send_call(&mut socket, "agent/heartbeat", heartbeat, &heartbeat_request_id).await?;
             }
             reply = reply_rx.recv() => {
                 match reply {
@@ -218,9 +247,9 @@ async fn connect_once(config: &AgentConfig, token: &str) -> Result<(), String> {
                         };
                         match message.body {
                             Some(conex_proto::message::Body::Success(success))
-                                if success.request_id == HEARTBEAT_REQUEST_ID => {}
+                                if success.request_id == heartbeat_request_id => {}
                             Some(conex_proto::message::Body::Failure(failure))
-                                if failure.request_id.as_deref() == Some(HEARTBEAT_REQUEST_ID) =>
+                                if failure.request_id.as_deref() == Some(heartbeat_request_id.as_str()) =>
                             {
                                 let message = failure.error.map(|error| error.message).unwrap_or_else(|| "heartbeat rejected".into());
                                 return Err(format!("heartbeat rejected: {message}"));

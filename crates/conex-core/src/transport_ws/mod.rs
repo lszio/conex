@@ -21,6 +21,7 @@
 
 use std::collections::HashSet;
 use std::fmt;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
@@ -84,6 +85,10 @@ pub enum BootstrapError {
     RepeatedReady,
     #[error("ready negotiation id mismatch")]
     NegotiationIdMismatch,
+    #[error("hello result id mismatch")]
+    HelloResultIdMismatch,
+    #[error("ready result id mismatch")]
+    ReadyResultIdMismatch,
     #[error("handshake timeout")]
     Timeout,
     #[error("buffer exceeded {MAX_BOOTSTRAP_MESSAGE_BYTES} bytes")]
@@ -163,7 +168,43 @@ fn validate_bootstrap_envelope(value: &serde_json::Value) -> Result<(), Bootstra
             "bootstrap request/response requires an id".into(),
         ));
     }
+    // p0-wire §1 的 id 条款扩展到 bootstrap 帧：`conex/hello` / `conex/ready`
+    // 请求（带 method 的帧）id 必须是同规则 Crockford ULID。响应回显请求 id,
+    // 由客户端的 ready result id 关联校验兜底。
+    if value.get("method").is_some()
+        && !value
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(conex_proto::wire::is_ulid)
+    {
+        return Err(BootstrapError::MalformedEnvelope(
+            "bootstrap request id must be a ULID".into(),
+        ));
+    }
     Ok(())
+}
+
+/// Process-wide Crockford ULID minter (48-bit ms timestamp + monotonic
+/// counter), the single source for bootstrap request ids and the same
+/// algorithm the SDK uses for business ids. Unique per process; never reused
+/// on a link.
+pub fn mint_ulid() -> String {
+    static NEXT: Mutex<u128> = Mutex::new(0);
+    let mut next = NEXT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        << 80;
+    *next = now.max(next.checked_add(1).expect("ULID space exhausted"));
+    let mut value = *next;
+    let mut out = [b'0'; 26];
+    const ALPHABET: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    for ch in out.iter_mut().rev() {
+        *ch = ALPHABET[(value & 31) as usize];
+        value >>= 5;
+    }
+    String::from_utf8(out.to_vec()).expect("ASCII ULID")
 }
 
 static FALLBACK_NEGOTIATION_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -678,6 +719,12 @@ impl ServerHandshake {
 /// the server's hello offer; with it, the proposal is the client's own
 /// limits lowered by the offer via [`lower_limits`]. The ready result must
 /// never rise above the offer or the recorded proposal.
+///
+/// Bootstrap request ids are Crockford ULIDs (p0-wire §1, extended to the
+/// bootstrap frames): hello ids come from the injected id source (default
+/// [`mint_ulid`]), and the ready request reuses the hello result's id. Both
+/// the hello result and the ready result must echo the request id they reply
+/// to, or the handshake fails.
 pub struct ClientHandshake {
     state: BootstrapState,
     expected_negotiation_id: String,
@@ -685,7 +732,10 @@ pub struct ClientHandshake {
     server_hello_plane: conex_proto::Plane,
     server_hello_profile: String,
     server_hello_id: Option<serde_json::Value>,
-    request_counter: u64,
+    /// The hello request id this client sent; the hello result must echo it
+    /// verbatim (p0-wire §1 response echo clause, TS SDK parity).
+    sent_hello_id: Option<serde_json::Value>,
+    mint_id: Box<dyn Fn() -> String + Send + Sync>,
     client_requires: Vec<String>,
     client_provides: Vec<String>,
     server_provides: Vec<String>,
@@ -711,7 +761,8 @@ impl ClientHandshake {
             server_hello_plane: conex_proto::Plane::Broker,
             server_hello_profile: String::new(),
             server_hello_id: None,
-            request_counter: 0,
+            sent_hello_id: None,
+            mint_id: Box::new(mint_ulid),
             client_requires: Vec::new(),
             client_provides: Vec::new(),
             server_provides: Vec::new(),
@@ -721,6 +772,18 @@ impl ClientHandshake {
             s1_mode: false,
             link_identity: None,
         }
+    }
+
+    /// Inject the bootstrap request id source. The wire contract requires a
+    /// Crockford ULID per request (p0-wire §1); injection exists for tests
+    /// that pin exact frames — production callers keep the [`mint_ulid`]
+    /// default.
+    pub fn with_id_source<F>(mut self, mint: F) -> Self
+    where
+        F: Fn() -> String + Send + Sync + 'static,
+    {
+        self.mint_id = Box::new(mint);
+        self
     }
 
     /// Declare the client's own limits before hello. The ready proposal
@@ -755,8 +818,8 @@ impl ClientHandshake {
         if plane == conex_proto::Plane::Unspecified {
             return Err(BootstrapError::MissingPlane);
         }
-        self.request_counter += 1;
-        let id = format!("req-{}", self.request_counter);
+        let id = (self.mint_id)();
+        self.sent_hello_id = Some(serde_json::Value::String(id.clone()));
         let hello = serde_json::json!({
             "jsonrpc": "2.0",
             "id": id,
@@ -792,6 +855,13 @@ impl ClientHandshake {
                 "client received before sending hello".into(),
             )),
             BootstrapState::SentHello => {
+                // SDK parity (TS routeHandshake): the hello result must
+                // correlate with the hello request id this client sent — the
+                // server echoes request ids verbatim, so anything else is not
+                // the reply to our hello.
+                if self.sent_hello_id.as_ref() != parsed.get("id") {
+                    return Err(BootstrapError::HelloResultIdMismatch);
+                }
                 let result = parsed
                     .get("result")
                     .ok_or_else(|| BootstrapError::MalformedEnvelope("missing result".into()))?;
@@ -898,6 +968,13 @@ impl ClientHandshake {
                 let result = parsed
                     .get("result")
                     .ok_or_else(|| BootstrapError::MalformedEnvelope("missing result".into()))?;
+                // SDK parity (TS routeHandshake): the ready result must
+                // correlate with the id the ready request carries — the
+                // server echoes request ids verbatim, so anything else is
+                // not the reply to our ready.
+                if self.server_hello_id.as_ref() != parsed.get("id") {
+                    return Err(BootstrapError::ReadyResultIdMismatch);
+                }
                 let negotiation_id = result
                     .get("negotiationId")
                     .and_then(serde_json::Value::as_str)
@@ -1076,7 +1153,7 @@ mod tests {
         let mut server = ServerHandshake::new(ProfileId::JsonRpc2Wss, conex_proto::Plane::Broker);
         let hello = serde_json::json!({
             "jsonrpc": "2.0",
-            "id": "req-1",
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
             "method": "conex/hello",
             "params": {
                 "profileId": "conex-protobuf-wss",
@@ -1095,7 +1172,7 @@ mod tests {
         let mut server = ServerHandshake::new(ProfileId::JsonRpc2Wss, conex_proto::Plane::Broker);
         let hello = serde_json::json!({
             "jsonrpc": "2.0",
-            "id": "req-1",
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
             "method": "conex/hello",
             "params": {
                 "profileId": "conex-jsonrpc2-wss",
@@ -1114,7 +1191,7 @@ mod tests {
         let mut server = ServerHandshake::new(ProfileId::JsonRpc2Wss, conex_proto::Plane::Broker);
         let bad = serde_json::json!({
             "jsonrpc": "2.0",
-            "id": "req-1",
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
             "method": "conex/foobar",
             "params": {
                 "profileId": "conex-jsonrpc2-wss",
@@ -1187,7 +1264,7 @@ mod tests {
         let _ = client.ingest(hello_result).unwrap();
         let bad = serde_json::json!({
             "jsonrpc": "2.0",
-            "id": "ready-spoof",
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
             "method": "conex/ready",
             "params": {
                 "negotiationId": "spoofed",
@@ -1226,7 +1303,7 @@ mod tests {
         let _ = server.ingest(ready_frame).unwrap();
         let business = serde_json::json!({
             "jsonrpc": "2.0",
-            "id": "biz-1",
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
             "method": "source/read",
             "params": {}
         })
@@ -1399,7 +1476,7 @@ mod tests {
         let proposal = conex_proto::capability::lower_limits(&wanted, &offered);
         let hello_result = || {
             serde_json::json!({
-                "jsonrpc": "2.0", "id": "req-1",
+                "jsonrpc": "2.0", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
                 "result": {
                     "negotiationId": "neg-lowered",
                     "profileId": "conex-jsonrpc2-wss",
@@ -1412,7 +1489,7 @@ mod tests {
         };
         let ready_result = |limits: serde_json::Value| {
             serde_json::json!({
-                "jsonrpc": "2.0", "id": "req-1",
+                "jsonrpc": "2.0", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
                 "result": {
                     "negotiationId": "neg-lowered",
                     "profileId": "conex-jsonrpc2-wss",
@@ -1426,7 +1503,9 @@ mod tests {
 
         // The proposal is the client's wish lowered by the offer; the ready
         // frame carries it; an echoed lowered reply completes the handshake.
-        let mut client = ClientHandshake::new().with_client_limits(wanted);
+        let mut client = ClientHandshake::new()
+            .with_client_limits(wanted)
+            .with_id_source(|| "01ARZ3NDEKTSV4RRFFQ69G5FAV".into());
         client
             .build_hello(
                 ProfileId::JsonRpc2Wss,
@@ -1452,7 +1531,9 @@ mod tests {
         assert!(matches!(client.state(), BootstrapState::Ready { .. }));
 
         // A reply above the proposal (still within the offer) is a violation.
-        let mut client = ClientHandshake::new().with_client_limits(wanted);
+        let mut client = ClientHandshake::new()
+            .with_client_limits(wanted)
+            .with_id_source(|| "01ARZ3NDEKTSV4RRFFQ69G5FAV".into());
         client
             .build_hello(
                 ProfileId::JsonRpc2Wss,
@@ -1478,7 +1559,9 @@ mod tests {
         ));
 
         // A reply above the hello offer is a violation too.
-        let mut client = ClientHandshake::new().with_client_limits(wanted);
+        let mut client = ClientHandshake::new()
+            .with_client_limits(wanted)
+            .with_id_source(|| "01ARZ3NDEKTSV4RRFFQ69G5FAV".into());
         client
             .build_hello(
                 ProfileId::JsonRpc2Wss,
@@ -1568,7 +1651,8 @@ mod tests {
 
     #[test]
     fn client_rejects_rejected_capabilities_in_s1_hello() {
-        let mut client = ClientHandshake::new();
+        let mut client =
+            ClientHandshake::new().with_id_source(|| "01ARZ3NDEKTSV4RRFFQ69G5FAV".into());
         client
             .build_hello(
                 ProfileId::JsonRpc2Wss,
@@ -1578,7 +1662,7 @@ mod tests {
             )
             .unwrap();
         let hello_result = serde_json::json!({
-            "jsonrpc": "2.0", "id": "req-1",
+            "jsonrpc": "2.0", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
             "result": {
                 "bindingId": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
                 "expiresInMs": 0,
@@ -1607,7 +1691,8 @@ mod tests {
             max_modules: 4,
             ..default_limits()
         });
-        let mut client = ClientHandshake::new();
+        let mut client =
+            ClientHandshake::new().with_id_source(|| "01ARZ3NDEKTSV4RRFFQ69G5FAV".into());
         client
             .build_hello(
                 ProfileId::JsonRpc2Wss,
@@ -1617,7 +1702,7 @@ mod tests {
             )
             .unwrap();
         let hello_result = serde_json::json!({
-            "jsonrpc": "2.0", "id": "req-1",
+            "jsonrpc": "2.0", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
             "result": {
                 "bindingId": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
                 "expiresInMs": 0,
@@ -1632,7 +1717,7 @@ mod tests {
             .ingest(BootstrapFrame { json: hello_result })
             .unwrap();
         let ready_result = serde_json::json!({
-            "jsonrpc": "2.0", "id": "req-1",
+            "jsonrpc": "2.0", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
             "result": {
                 "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
                 "profileId": "conex-jsonrpc2-wss",
@@ -1657,7 +1742,8 @@ mod tests {
             max_modules: 4,
             ..default_limits()
         });
-        let mut client = ClientHandshake::new();
+        let mut client =
+            ClientHandshake::new().with_id_source(|| "01ARZ3NDEKTSV4RRFFQ69G5FAV".into());
         client
             .build_hello(
                 ProfileId::JsonRpc2Wss,
@@ -1667,7 +1753,7 @@ mod tests {
             )
             .unwrap();
         let hello_result = serde_json::json!({
-            "jsonrpc": "2.0", "id": "req-1",
+            "jsonrpc": "2.0", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
             "result": {
                 "negotiationId": "neg-numeric-plane",
                 "profileId": "conex-jsonrpc2-wss",
@@ -1692,7 +1778,7 @@ mod tests {
         });
         let s1_hello = |binding: &str, limits: serde_json::Value| {
             serde_json::json!({
-                "jsonrpc": "2.0", "id": "req-1",
+                "jsonrpc": "2.0", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
                 "result": {
                     "bindingId": binding,
                     "expiresInMs": 0,
@@ -1706,7 +1792,8 @@ mod tests {
         };
 
         // A non-ULID bindingId is not an S1 binding.
-        let mut client = ClientHandshake::new();
+        let mut client =
+            ClientHandshake::new().with_id_source(|| "01ARZ3NDEKTSV4RRFFQ69G5FAV".into());
         client
             .build_hello(
                 ProfileId::JsonRpc2Wss,
@@ -1724,7 +1811,8 @@ mod tests {
 
         // An S1 offer without the subscription cap (zero is not positive)
         // is rejected before it can become a proposal.
-        let mut client = ClientHandshake::new();
+        let mut client =
+            ClientHandshake::new().with_id_source(|| "01ARZ3NDEKTSV4RRFFQ69G5FAV".into());
         client
             .build_hello(
                 ProfileId::JsonRpc2Wss,
@@ -1744,7 +1832,8 @@ mod tests {
 
         // A ready result that lowers a cap to zero violates the negotiated
         // validity even though it stays below the proposal.
-        let mut client = ClientHandshake::new();
+        let mut client =
+            ClientHandshake::new().with_id_source(|| "01ARZ3NDEKTSV4RRFFQ69G5FAV".into());
         client
             .build_hello(
                 ProfileId::JsonRpc2Wss,
@@ -1761,7 +1850,7 @@ mod tests {
         let mut zeroed = limits;
         zeroed.as_object_mut().unwrap().remove("maxSubscriptions");
         let ready_result = serde_json::json!({
-            "jsonrpc": "2.0", "id": "req-1",
+            "jsonrpc": "2.0", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
             "result": {
                 "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
                 "profileId": "conex-jsonrpc2-wss",
@@ -1953,5 +2042,258 @@ mod tests {
         client.ingest(ready_result).unwrap();
         assert_eq!(server.limits(), default_limits());
         assert!(matches!(server.state(), BootstrapState::Ready { .. }));
+    }
+
+    #[test]
+    fn bootstrap_request_id_must_be_ulid() {
+        // p0-wire §1 的 id 条款扩展到 bootstrap 帧:hello/ready 请求 id 必须
+        // 是同规则 ULID,server 拒绝非 ULID 与非字符串 id。
+        let mut server = ServerHandshake::new(ProfileId::JsonRpc2Wss, conex_proto::Plane::Broker);
+        let hello = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": "req-1",
+            "method": "conex/hello",
+            "params": {
+                "profileId": "conex-jsonrpc2-wss",
+                "plane": "broker",
+                "provides": [],
+                "requires": [],
+            }
+        })
+        .to_string();
+        let err = server.ingest(BootstrapFrame { json: hello }).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "malformed bootstrap envelope: bootstrap request id must be a ULID"
+        );
+
+        let numeric = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "conex/hello",
+            "params": {
+                "profileId": "conex-jsonrpc2-wss",
+                "plane": "broker",
+                "provides": [],
+                "requires": [],
+            }
+        })
+        .to_string();
+        let mut server = ServerHandshake::new(ProfileId::JsonRpc2Wss, conex_proto::Plane::Broker);
+        assert!(matches!(
+            server.ingest(BootstrapFrame { json: numeric }),
+            Err(BootstrapError::MalformedEnvelope(_))
+        ));
+
+        // The ready request passes through the same rule.
+        let mut server = ServerHandshake::new(ProfileId::JsonRpc2Wss, conex_proto::Plane::Broker);
+        let mut client = ClientHandshake::new();
+        let hello = client
+            .build_hello(
+                ProfileId::JsonRpc2Wss,
+                conex_proto::Plane::Broker,
+                vec![],
+                vec![],
+            )
+            .unwrap();
+        let hello_result = server.ingest(hello).unwrap();
+        client.ingest(hello_result).unwrap();
+        let ready = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": "ready",
+            "method": "conex/ready",
+            "params": {
+                "negotiationId": "neg-test",
+                "profileId": "conex-jsonrpc2-wss",
+                "plane": "broker",
+            }
+        })
+        .to_string();
+        let err = server.ingest(BootstrapFrame { json: ready }).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "malformed bootstrap envelope: bootstrap request id must be a ULID"
+        );
+    }
+
+    #[test]
+    fn client_mints_ulid_hello_and_reuses_it_for_ready() {
+        // Injection pins the exact frame; the default source is asserted to
+        // mint a contract ULID below.
+        let mut client =
+            ClientHandshake::new().with_id_source(|| "01ARZ3NDEKTSV4RRFFQ69G5FAV".into());
+        let mut server = ServerHandshake::new(ProfileId::JsonRpc2Wss, conex_proto::Plane::Broker);
+        let hello = client
+            .build_hello(
+                ProfileId::JsonRpc2Wss,
+                conex_proto::Plane::Broker,
+                vec![],
+                vec![],
+            )
+            .unwrap();
+        let hello_value: serde_json::Value = serde_json::from_str(&hello.json).unwrap();
+        assert_eq!(hello_value["id"], "01ARZ3NDEKTSV4RRFFQ69G5FAV");
+        let hello_result = server.ingest(hello).unwrap();
+        let result_value: serde_json::Value = serde_json::from_str(&hello_result.json).unwrap();
+        assert_eq!(result_value["id"], "01ARZ3NDEKTSV4RRFFQ69G5FAV");
+        let ready = client.ingest(hello_result).unwrap();
+        let ready_frame = client.build_ready_frame(&ready).unwrap();
+        let ready_value: serde_json::Value = serde_json::from_str(&ready_frame.json).unwrap();
+        // The ready request reuses the hello result's id (mod.rs parity with
+        // the TS SDK's routeHandshake).
+        assert_eq!(ready_value["id"], result_value["id"]);
+        let ready_result = server.ingest(ready_frame).unwrap();
+        client.ingest(ready_result).unwrap();
+        assert!(matches!(client.state(), BootstrapState::Ready { .. }));
+
+        // Without injection the default minter emits a Crockford ULID.
+        let mut client = ClientHandshake::new();
+        let hello = client
+            .build_hello(
+                ProfileId::JsonRpc2Wss,
+                conex_proto::Plane::Broker,
+                vec![],
+                vec![],
+            )
+            .unwrap();
+        let hello_value: serde_json::Value = serde_json::from_str(&hello.json).unwrap();
+        assert!(conex_proto::wire::is_ulid(
+            hello_value["id"].as_str().unwrap()
+        ));
+    }
+
+    #[test]
+    fn client_rejects_hello_result_id_mismatch() {
+        // 刀8b 收敛刀8a 遗留:hello 结果必须回显客户端发出的 hello 请求 id
+        // (TS routeHandshake 同语义校验)。回显换了另一个合法 ULID,即不是
+        // 对我们 hello 的应答。
+        let mut server = ServerHandshake::new(ProfileId::JsonRpc2Wss, conex_proto::Plane::Broker);
+        let mut client =
+            ClientHandshake::new().with_id_source(|| "01ARZ3NDEKTSV4RRFFQ69G5FAV".into());
+        let hello = client
+            .build_hello(
+                ProfileId::JsonRpc2Wss,
+                conex_proto::Plane::Broker,
+                vec![],
+                vec![],
+            )
+            .unwrap();
+        // The real server echoes the request id; tamper with the echo.
+        let hello_result = server.ingest(hello).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&hello_result.json).unwrap();
+        value["id"] = serde_json::json!("01ARZ3NDEKTSV4RRFFQ69G5FBB");
+        assert!(matches!(
+            client.ingest(BootstrapFrame {
+                json: value.to_string(),
+            }),
+            Err(BootstrapError::HelloResultIdMismatch)
+        ));
+    }
+
+    #[test]
+    fn client_rejects_ready_result_id_mismatch() {
+        let mut server = ServerHandshake::new(ProfileId::JsonRpc2Wss, conex_proto::Plane::Broker);
+        let mut client =
+            ClientHandshake::new().with_id_source(|| "01ARZ3NDEKTSV4RRFFQ69G5FAV".into());
+        let hello = client
+            .build_hello(
+                ProfileId::JsonRpc2Wss,
+                conex_proto::Plane::Broker,
+                vec![],
+                vec![],
+            )
+            .unwrap();
+        let hello_result = server.ingest(hello).unwrap();
+        let ready = client.ingest(hello_result).unwrap();
+        let ready_result = server
+            .ingest(client.build_ready_frame(&ready).unwrap())
+            .unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&ready_result.json).unwrap();
+        // A different ULID is not the reply to our ready either.
+        value["id"] = serde_json::json!("01ARZ3NDEKTSV4RRFFQ69G5FBB");
+        assert!(matches!(
+            client.ingest(BootstrapFrame {
+                json: value.to_string(),
+            }),
+            Err(BootstrapError::ReadyResultIdMismatch)
+        ));
+    }
+
+    #[test]
+    fn s1_ready_frame_matches_ts_for_same_input() {
+        // 刀8a 对齐断言(两侧同输入同帧):与
+        // sdk/typescript/tests/ws-client.test.ts 的
+        // "s1 ready frame matches the rust core for the same input" 用例共享
+        // 同一输入与期待帧;刀8b 把字面量提升为共享向量文件。
+        let offered = conex_proto::Limits {
+            max_frame_bytes: 262_144,
+            max_inflight: 16,
+            max_queued_bytes: 1_048_576,
+            timeout_ms: 5_000,
+            max_subscriptions: 16,
+            max_modules: 16,
+        };
+        let client_limits = conex_proto::Limits {
+            max_frame_bytes: 131_072,
+            timeout_ms: 4_000,
+            ..offered
+        };
+        let provides = [
+            "module/invoke",
+            "module/cancel",
+            "state/subscribe",
+            "state/unsubscribe",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let hello_result = serde_json::json!({
+            "jsonrpc": "2.0", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "result": {
+                "bindingId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+                "expiresInMs": 0,
+                "profileId": "conex-jsonrpc2-wss",
+                "plane": "PLANE_BROKER",
+                "provides": [
+                    "module/list", "module/invoke", "module/cancel",
+                    "state/subscribe", "state/unsubscribe",
+                    "module/register", "module/unregister",
+                ],
+                "limits": limits_json(offered),
+            },
+        })
+        .to_string();
+        let expected_params = serde_json::json!({
+            "negotiationId": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+            "profileId": "conex-jsonrpc2-wss",
+            "plane": "broker",
+            "provides": provides,
+            "limits": {
+                "maxFrameBytes": 131_072u64,
+                "maxInflight": 16u64,
+                "maxQueuedBytes": 1_048_576u64,
+                "timeoutMs": 4_000u64,
+                "maxSubscriptions": 16u64,
+                "maxModules": 16u64,
+            },
+        });
+        let mut client = ClientHandshake::new()
+            .with_client_limits(client_limits)
+            .with_id_source(|| "01ARZ3NDEKTSV4RRFFQ69G5FAV".into());
+        client
+            .build_hello(
+                ProfileId::JsonRpc2Wss,
+                conex_proto::Plane::Broker,
+                provides.clone(),
+                vec![],
+            )
+            .unwrap();
+        let ready = client
+            .ingest(BootstrapFrame { json: hello_result })
+            .unwrap();
+        let frame = client.build_ready_frame(&ready).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&frame.json).unwrap();
+        assert_eq!(value["method"], "conex/ready");
+        assert_eq!(value["id"], "01ARZ3NDEKTSV4RRFFQ69G5FAV");
+        assert_eq!(value["params"], expected_params);
     }
 }

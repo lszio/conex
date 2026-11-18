@@ -926,14 +926,14 @@ async fn provider_socket_errors_preserve_metadata_to_consumer_for_both_profiles(
         use futures::SinkExt;
         let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
         socket.send(Message::Text(json!({
-            "jsonrpc": "2.0", "id": "hello", "method": "conex/hello",
+            "jsonrpc": "2.0", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV", "method": "conex/hello",
             "params": {"profileId": profile, "plane": "broker", "provides": [], "requires": []}
         }).to_string().into())).await.unwrap();
         let hello = receive(&mut socket).await;
         socket
             .send(Message::Text(
                 json!({
-                    "jsonrpc": "2.0", "id": "ready", "method": "conex/ready",
+                    "jsonrpc": "2.0", "id": "01ARZ3NDEKTSV4RRFFQ69G5FAW", "method": "conex/ready",
                     "params": {
                         "profileId": profile, "plane": "broker",
                         "negotiationId": hello["result"]["negotiationId"],

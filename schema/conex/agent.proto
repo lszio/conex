@@ -6,6 +6,13 @@ import "conex/control.proto";
 
 // Registration is authenticated by the transport credential; no secret is
 // carried in this message or returned by the host.
+//
+// 刀8b: these messages are the canonical schema of the live `agent/register`
+// / `agent/heartbeat` JSON payload that rides in the WSS protobuf envelope's
+// `input` value (senders: the agent runtime; receiver:
+// `ws_transport::dispatch_agent`). Field names are the pbjson camelCase
+// projection the wire has always used.
+
 message AgentEndpoint {
   string endpoint_id = 1;
   string root = 2;
@@ -14,15 +21,50 @@ message AgentEndpoint {
 
 message AgentRegisterRequest {
   string agent_id = 1;
-  string tenant_id = 2;
+  // Fields 2 (tenant_id) and 4 (provides) never existed on the live JSON
+  // wire: the tenant comes from the authenticated WSS principal and
+  // capability negotiation rides the bootstrap hello frame. The numbers and
+  // names stay reserved so old and new binaries can never disagree.
+  reserved 2, 4;
+  reserved "tenant_id", "provides";
   repeated AgentEndpoint endpoints = 3;
-  repeated string provides = 4;
   optional string host_origin = 5;
 }
 
 message AgentRegisterResult {
   string agent_id = 1;
-  string link_id = 2;
+  // Field 2 was link_id, which never existed on the live wire; the host
+  // echoes the WSS connection generation instead.
+  reserved 2;
+  reserved "link_id";
+  // The result payload rides a google.protobuf.Value container on the
+  // protobuf WSS profile, where every JSON number is a binary double: the
+  // agent always observes `generation: 1.0`. A double is therefore the only
+  // type whose pbjson deserializer accepts the real wire (uint32 would
+  // reject the float via NumberDeserialize); it renders the same JSON
+  // number shape the handwritten json! always produced. Rust tracks
+  // generations as u64 internally; the conversion bounds them to u32 range
+  // before the cast.
+  double generation = 5;
   repeated string accepted_endpoint_ids = 3;
-  repeated RejectedCapability rejected_capabilities = 4;
+  repeated AgentRejectedEndpoint rejected_capabilities = 4;
+}
+
+// One endpoint claim the host refused, with the reason. The live wire shape
+// is `[{endpointId, reason}]`; the control-plane `RejectedCapability`
+// ({method, direction, reason}) does not fit and is not reused here.
+message AgentRejectedEndpoint {
+  string endpoint_id = 1;
+  string reason = 2;
+}
+
+message AgentHeartbeatRequest {
+  string agent_id = 1;
+}
+
+message AgentHeartbeatResult {
+  string agent_id = 1;
+  // The wire carries the heartbeat timestamp as a canonical decimal string,
+  // which is exactly the proto3 JSON mapping for 64-bit ints.
+  uint64 heartbeat_at_ms = 2;
 }

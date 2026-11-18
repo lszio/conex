@@ -1306,6 +1306,29 @@
       },
       "type": "object"
     },
+    "conex.AgentHeartbeatRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "agentId": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "conex.AgentHeartbeatResult": {
+      "additionalProperties": false,
+      "properties": {
+        "agentId": {
+          "type": "string"
+        },
+        "heartbeatAtMs": {
+          "format": "uint64",
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "conex.AgentHistoryInfo": {
       "additionalProperties": false,
       "properties": {
@@ -1672,15 +1695,6 @@
         },
         "hostOrigin": {
           "type": "string"
-        },
-        "provides": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "tenantId": {
-          "type": "string"
         }
       },
       "type": "object"
@@ -1697,14 +1711,26 @@
         "agentId": {
           "type": "string"
         },
-        "linkId": {
-          "type": "string"
+        "generation": {
+          "type": "number"
         },
         "rejectedCapabilities": {
           "items": {
-            "$ref": "#/$defs/conex.RejectedCapability"
+            "$ref": "#/$defs/conex.AgentRejectedEndpoint"
           },
           "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "conex.AgentRejectedEndpoint": {
+      "additionalProperties": false,
+      "properties": {
+        "endpointId": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
         }
       },
       "type": "object"

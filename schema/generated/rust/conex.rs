@@ -238,8 +238,6 @@ pub struct ReadyResponse {
     #[prost(message, optional, tag = "6")]
     pub link_identity: ::core::option::Option<LinkIdentity>,
 }
-/// Registration is authenticated by the transport credential; no secret is
-/// carried in this message or returned by the host.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AgentEndpoint {
     #[prost(string, tag = "1")]
@@ -253,12 +251,8 @@ pub struct AgentEndpoint {
 pub struct AgentRegisterRequest {
     #[prost(string, tag = "1")]
     pub agent_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub tenant_id: ::prost::alloc::string::String,
     #[prost(message, repeated, tag = "3")]
     pub endpoints: ::prost::alloc::vec::Vec<AgentEndpoint>,
-    #[prost(string, repeated, tag = "4")]
-    pub provides: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, optional, tag = "5")]
     pub host_origin: ::core::option::Option<::prost::alloc::string::String>,
 }
@@ -266,12 +260,44 @@ pub struct AgentRegisterRequest {
 pub struct AgentRegisterResult {
     #[prost(string, tag = "1")]
     pub agent_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub link_id: ::prost::alloc::string::String,
+    /// The result payload rides a google.protobuf.Value container on the
+    /// protobuf WSS profile, where every JSON number is a binary double: the
+    /// agent always observes `generation: 1.0`. A double is therefore the only
+    /// type whose pbjson deserializer accepts the real wire (uint32 would
+    /// reject the float via NumberDeserialize); it renders the same JSON
+    /// number shape the handwritten json! always produced. Rust tracks
+    /// generations as u64 internally; the conversion bounds them to u32 range
+    /// before the cast.
+    #[prost(double, tag = "5")]
+    pub generation: f64,
     #[prost(string, repeated, tag = "3")]
     pub accepted_endpoint_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(message, repeated, tag = "4")]
-    pub rejected_capabilities: ::prost::alloc::vec::Vec<RejectedCapability>,
+    pub rejected_capabilities: ::prost::alloc::vec::Vec<AgentRejectedEndpoint>,
+}
+/// One endpoint claim the host refused, with the reason. The live wire shape
+/// is `\[{endpointId, reason}\]`; the control-plane `RejectedCapability`
+/// ({method, direction, reason}) does not fit and is not reused here.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AgentRejectedEndpoint {
+    #[prost(string, tag = "1")]
+    pub endpoint_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub reason: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AgentHeartbeatRequest {
+    #[prost(string, tag = "1")]
+    pub agent_id: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AgentHeartbeatResult {
+    #[prost(string, tag = "1")]
+    pub agent_id: ::prost::alloc::string::String,
+    /// The wire carries the heartbeat timestamp as a canonical decimal string,
+    /// which is exactly the proto3 JSON mapping for 64-bit ints.
+    #[prost(uint64, tag = "2")]
+    pub heartbeat_at_ms: u64,
 }
 /// 全局引用 {nodeId,id}；单节点调用可只用 id，nodeId 来自已验证路由。
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

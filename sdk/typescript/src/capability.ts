@@ -49,6 +49,12 @@ export interface CapabilityOptions {
   contracts: readonly CapabilityContract[];
   /** Installed local exposure, never supplied by a remote consumer. */
   providers?: readonly ModuleProvider[];
+  /**
+   * Client-side ceilings for the S1 ready proposal (p0-wire §1「回包不升」):
+   * the WSS transport sends the server offer lowered by these. Defaults
+   * already cover the transport's own frame and timeout limits.
+   */
+  limits?: Partial<Limits>;
 }
 export const CONSUMER_METHODS = [METHOD_MODULE_LIST, METHOD_MODULE_INVOKE, METHOD_MODULE_CANCEL, METHOD_STATE_SUBSCRIBE, METHOD_STATE_UNSUBSCRIBE];
 export const PROVIDER_METHODS = [METHOD_MODULE_INVOKE, METHOD_MODULE_CANCEL, METHOD_STATE_SUBSCRIBE, METHOD_STATE_UNSUBSCRIBE];

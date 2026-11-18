@@ -28,13 +28,17 @@ use conex_proto::cid;
 /// broker's dispatch and the HTTP binding's admission gate. The prefix chain
 /// order is preserved from the original dispatch for reviewability; the
 /// families themselves are disjoint prefixes.
+///
+/// `agent/*` deliberately has no family (刀8b): both bindings refuse it before
+/// the broker (HTTP gate + the WSS agent-role check) and the only live
+/// implementation is `ws_transport::dispatch_agent` on authenticated agent
+/// links — never `Broker::invoke`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MethodFamily {
     EndpointList,
     Blob,
     Session,
     Operation,
-    Agent,
     ConnectionList,
     Client,
     Module,
@@ -54,8 +58,6 @@ pub fn method_family(method: &str) -> MethodFamily {
         MethodFamily::Session
     } else if method.starts_with("operation/") {
         MethodFamily::Operation
-    } else if method.starts_with("agent/") {
-        MethodFamily::Agent
     } else if method == "connection/list" {
         MethodFamily::ConnectionList
     } else if method.starts_with("client/") {
@@ -276,7 +278,6 @@ impl Broker {
             MethodFamily::Blob => return self.dispatch_blob(&call).await,
             MethodFamily::Session => return self.dispatch_session(&call).await,
             MethodFamily::Operation => return self.dispatch_operation(&call).await,
-            MethodFamily::Agent => return crate::agent::handle(self, call).await,
             MethodFamily::ConnectionList => return self.dispatch_connection_list(&call).await,
             MethodFamily::Client => return self.dispatch_client(&call).await,
             MethodFamily::Module => return self.dispatch_module(&call).await,
@@ -1651,7 +1652,6 @@ mod family_tests {
             ("blob/put", MethodFamily::Blob),
             ("session/open", MethodFamily::Session),
             ("operation/get", MethodFamily::Operation),
-            ("agent/submit", MethodFamily::Agent),
             ("client/list", MethodFamily::Client),
             ("module/invoke", MethodFamily::Module),
             ("access/node-identity", MethodFamily::Access),
@@ -1663,5 +1663,9 @@ mod family_tests {
         // including conex/hello, which the broker guard rejects earlier.
         assert_eq!(method_family("counter/add"), MethodFamily::Capability);
         assert_eq!(method_family("conex/hello"), MethodFamily::Capability);
+        // agent/* has no broker family (刀8b): both bindings refuse it before
+        // the broker; the only live path is ws_transport::dispatch_agent.
+        assert_eq!(method_family("agent/submit"), MethodFamily::Capability);
+        assert_eq!(method_family("agent/register"), MethodFamily::Capability);
     }
 }

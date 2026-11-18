@@ -367,7 +367,9 @@ async fn handle_request(
 /// (client/*, access/*), which stay WSS-only. No wildcard arm — a new
 /// family must be classified here explicitly. The per-method wire gates
 /// upstream still narrow S1 families further (module/list|invoke|cancel
-/// only; register/unregister and state/* are refused there).
+/// only; register/unregister and state/* are refused there). `agent/*` has
+/// no broker family: the gate above refuses it before this check runs, and
+/// its only live path is the WSS agent link (`ws_transport::dispatch_agent`).
 fn is_p1_method(method: &str) -> bool {
     matches!(
         crate::broker::method_family(method),
@@ -376,7 +378,6 @@ fn is_p1_method(method: &str) -> bool {
             | crate::broker::MethodFamily::Blob
             | crate::broker::MethodFamily::Session
             | crate::broker::MethodFamily::Operation
-            | crate::broker::MethodFamily::Agent
             | crate::broker::MethodFamily::Module
             | crate::broker::MethodFamily::State
     )
@@ -574,7 +575,6 @@ mod p1_gate_tests {
             "blob/put",
             "session/open",
             "operation/get",
-            "agent/submit",
             "module/invoke",
             "state/subscribe",
         ] {
@@ -582,7 +582,14 @@ mod p1_gate_tests {
         }
         // Node-control families stay WSS-only; unclaimed families belong to
         // the P0 host path, which the HTTP wire gates refuse earlier.
-        for method in ["client/list", "access/node-identity", "counter/add"] {
+        // agent/* additionally has no broker family (刀8b): the request gate
+        // above refuses it long before this classification would matter.
+        for method in [
+            "client/list",
+            "access/node-identity",
+            "counter/add",
+            "agent/submit",
+        ] {
             assert!(!is_p1_method(method), "{method}");
         }
     }

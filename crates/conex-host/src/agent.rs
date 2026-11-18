@@ -11,14 +11,13 @@ use std::time::Duration;
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use conex_core::CallError;
 use conex_proto;
 use conex_proto::now_ms;
 
-use crate::broker::{Broker, BrokerCall};
 use crate::remote::{RemoteConnections, RemoteLink};
 
 const TICKET_TTL_MS: u64 = 30_000;
@@ -312,28 +311,10 @@ impl AgentRegistry {
         list
     }
 
-    pub fn resolve(
-        &self,
-        provider_id: &str,
-        resource_id: &str,
-        method: &str,
-    ) -> Vec<AgentRegistration> {
-        let state = self.state.lock().expect("agent registry poisoned");
-        state
-            .registrations
-            .values()
-            .filter(|agent| {
-                agent.provider_ids().iter().any(|id| id == provider_id)
-                    && (resource_id == "*"
-                        || agent
-                            .resources()
-                            .iter()
-                            .any(|id| id == resource_id || id == "*"))
-                    && agent.methods().iter().any(|id| id == method)
-            })
-            .cloned()
-            .collect()
-    }
+    // `AgentRegistry::resolve` (provider/resource/method lookup) was removed
+    // with the dead `agent/resolve` wire method (刀8b): its only caller was
+    // the in-broker handler no binding ever reached in production. The live
+    // agent methods (`register`/`heartbeat_generation`/`list`…) stay.
 }
 
 #[derive(Debug, Clone)]
@@ -357,18 +338,6 @@ pub enum AgentError {
     #[error("stale agent connection generation")]
     StaleGeneration,
 }
-impl AgentError {
-    fn into_call(self) -> CallError {
-        let code = match self {
-            AgentError::Unknown => conex_proto::ErrorCode::UnknownProvider,
-            AgentError::NotAuthorized => conex_proto::ErrorCode::Forbidden,
-            AgentError::StaleGeneration => conex_proto::ErrorCode::Conflict,
-            _ => conex_proto::ErrorCode::BadRequest,
-        };
-        CallError::new(code, self.to_string())
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct WebTicket {
     pub ticket: String,
@@ -688,126 +657,12 @@ pub fn optional_string<'a>(
     }
 }
 
-pub fn string_list(map: &Map<String, Value>, key: &str) -> Result<Vec<String>, CallError> {
-    let arr = map.get(key).and_then(Value::as_array).ok_or_else(|| {
-        CallError::new(
-            conex_proto::ErrorCode::BadRequest,
-            format!("{key} required"),
-        )
-    })?;
-    arr.iter()
-        .map(|value| {
-            value.as_str().map(str::to_string).ok_or_else(|| {
-                CallError::new(
-                    conex_proto::ErrorCode::BadRequest,
-                    format!("{key} entries must be strings"),
-                )
-            })
-        })
-        .collect()
-}
-
-/// Parse the per-endpoint registration list (plan M2):
-/// `endpoints: [{endpointId, root, methods}]`.
-pub fn parse_endpoints(map: &Map<String, Value>) -> Result<Vec<EndpointRegistration>, CallError> {
-    let arr = map
-        .get("endpoints")
-        .and_then(Value::as_array)
-        .ok_or_else(|| CallError::new(conex_proto::ErrorCode::BadRequest, "endpoints required"))?;
-    arr.iter()
-        .map(|entry| {
-            let map = entry.as_object().ok_or_else(|| {
-                CallError::new(
-                    conex_proto::ErrorCode::BadRequest,
-                    "endpoints entries must be objects",
-                )
-            })?;
-            Ok(EndpointRegistration {
-                endpoint_id: require_string(map, "endpointId")?.to_string(),
-                root: map
-                    .get("root")
-                    .and_then(Value::as_str)
-                    .unwrap_or("*")
-                    .to_string(),
-                methods: string_list(map, "methods")?,
-            })
-        })
-        .collect()
-}
-
-/// Dispatch agent wire methods to the in-process registry. The handler runs
-/// inside the broker; the P1 unified audit sink wraps `BrokerDeps`, so every
-/// agent/* call lands in the same audit file as the P0 capability path.
-pub async fn handle(broker: &Broker, call: BrokerCall) -> Result<Value, CallError> {
-    let map = match call.input.as_object() {
-        Some(map) => map,
-        None => {
-            return Err(CallError::new(
-                conex_proto::ErrorCode::BadRequest,
-                "agent input must be an object",
-            ));
-        }
-    };
-    match call.method.as_str() {
-        "agent/register" => {
-            let host_origin = require_string(map, "hostOrigin")?.to_string();
-            if let Some(expected) = broker.deps().host_origin.as_deref() {
-                if host_origin != expected {
-                    return Err(CallError::new(
-                        conex_proto::ErrorCode::Forbidden,
-                        format!("agent hostOrigin {host_origin} does not match host {expected}"),
-                    ));
-                }
-            } else if !host_origin.starts_with("conex://") {
-                return Err(CallError::new(
-                    conex_proto::ErrorCode::BadRequest,
-                    "agent hostOrigin must start with conex://",
-                ));
-            }
-            let registration = AgentRegistration {
-                agent_id: require_string(map, "agentId")?.to_string(),
-                principal_id: call.caller.principal_id.clone(),
-                tenant_id: call.caller.tenant_id.clone(),
-                endpoints: parse_endpoints(map)?,
-                registered_at_ms: now_ms(),
-                last_heartbeat_at_ms: now_ms(),
-                host_origin,
-            };
-            broker_agents(broker)
-                .register(registration)
-                .map_err(|e| e.into_call())?;
-            Ok(json!({ "agentId": map.get("agentId").and_then(Value::as_str) }))
-        }
-        "agent/heartbeat" => {
-            let agent_id = require_string(map, "agentId")?.to_string();
-            let ts = broker_agents(broker)
-                .heartbeat(&agent_id)
-                .map_err(|e| e.into_call())?;
-            Ok(json!({ "agentId": agent_id, "heartbeatAtMs": ts.to_string() }))
-        }
-        "agent/resolve" => {
-            let provider_id = require_string(map, "providerId")?.to_string();
-            let resource_id = require_string(map, "resourceId")?.to_string();
-            let method = require_string(map, "method")?.to_string();
-            let agents = broker_agents(broker).resolve(&provider_id, &resource_id, &method);
-            let names: Vec<String> = agents.into_iter().map(|a| a.agent_id).collect();
-            Ok(json!({ "agents": names }))
-        }
-        other => Err(CallError::new(
-            conex_proto::ErrorCode::UnknownMethod,
-            format!("unknown agent method {other}"),
-        )),
-    }
-}
-
-pub fn broker_agents(broker: &Broker) -> Arc<AgentRegistry> {
-    broker
-        .deps()
-        .agents
-        .clone()
-        .expect("host always installs an agent registry")
-}
-
+/// Agent wire methods (`agent/register`, `agent/heartbeat`) are dispatched by
+/// `ws_transport::dispatch_agent` on authenticated agent-role WSS links. The
+/// former in-broker handler (`agent::handle`) is gone (刀8b): no binding ever
+/// routed `agent/*` through `Broker::invoke` in production — HTTP refuses the
+/// prefix at the request gate and the WSS agent-role check diverts to
+/// `dispatch_agent` before broker dispatch.
 #[derive(Clone)]
 pub struct HostSide {
     pub agents: Arc<AgentRegistry>,

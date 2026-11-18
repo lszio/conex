@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 
 import { ConexWsClient, type WebSocketLike } from "../src/ws-client";
+import type { CapabilityContract, ModuleProvider } from "../src/capability";
+import { PROVIDER_METHODS } from "../src/capability";
+import { isUlid } from "../src/s1-wire";
 
 const limits = { maxFrameBytes: 1_048_576, maxInflight: 4, maxQueuedBytes: 8_388_608, timeoutMs: 8_000 };
 
@@ -11,6 +14,8 @@ class FakeWebSocket implements WebSocketLike {
   onerror: (() => void) | null = null;
   onclose: (() => void) | null = null;
   readonly sent: string[] = [];
+  // S1 clients refuse sockets without a finite bufferedAmount.
+  bufferedAmount = 0;
   readyState = 0;
 
   constructor(readonly url: string) {
@@ -307,4 +312,163 @@ test("a pushed client hello is answered with a pong before listeners run", async
   // The host resolves the sender's link to a display name, so a client that
   // never chose one is still greeted by something readable.
   expect(seen).toEqual(["alice"]);
+});
+
+// ---- S1 bootstrap alignment (刀8a: Rust core 为权威) --------------------
+
+const s1Limits = {
+  maxFrameBytes: 262_144, maxInflight: 16, maxQueuedBytes: 1_048_576,
+  timeoutMs: 5_000, maxSubscriptions: 16, maxModules: 16,
+};
+const serverProvides = [
+  "module/list", "module/invoke", "module/cancel",
+  "state/subscribe", "state/unsubscribe", "module/register", "module/unregister",
+];
+const alignedContract: CapabilityContract = {
+  contractId: "test.counter",
+  methods: {
+    add: { execution: "non_replayable", input: (value) => value, output: (value) => value },
+    read: { execution: "read_only", input: (value) => value, output: (value) => value },
+  },
+  states: { value: { input: (value) => value, value: (value) => value } },
+};
+const alignedProvider: ModuleProvider = {
+  module: { spaceId: "test", providerEndpointId: "aligned", integrationId: "integration", contractId: "test.counter" },
+  handlers: {},
+  states: {},
+  authorize: () => false,
+};
+
+function s1HelloResult() {
+  return {
+    bindingId: "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+    expiresInMs: 0,
+    profileId: "conex-jsonrpc2-wss",
+    plane: "PLANE_BROKER",
+    provides: serverProvides,
+    limits: s1Limits,
+  };
+}
+
+function s1ReadyResult(limits: unknown) {
+  return {
+    negotiationId: "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+    profileId: "conex-jsonrpc2-wss",
+    plane: "PLANE_BROKER",
+    provides: serverProvides,
+    limits,
+    linkIdentity: { linkId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", peerId: "host", tenantId: "tenant-a" },
+  };
+}
+
+test("s1 ready lowers the server offer by the client ceilings and reuses the hello id", async () => {
+  FakeWebSocket.instances = [];
+  const { fetchImpl } = fetchStub();
+  const client = new ConexWsClient({
+    origin: "https://host.example",
+    fetch: fetchImpl,
+    WebSocket: FakeWebSocket,
+    reconnect: false,
+    capabilities: {
+      contracts: [alignedContract],
+      providers: [alignedProvider],
+      limits: { maxFrameBytes: 131_072, timeoutMs: 4_000 },
+    },
+  });
+  const connecting = client.connect();
+  await new Promise<void>((resolve) => client.onEvent((e) => { if (e.phase === "negotiating") resolve(); }));
+  const socket = FakeWebSocket.instances[0];
+  socket.open();
+  const hello = JSON.parse(socket.sent[0]);
+  expect(isUlid(hello.id)).toBe(true);
+  socket.receive({ jsonrpc: "2.0", id: hello.id, result: s1HelloResult() });
+  const ready = JSON.parse(socket.sent[1]);
+  // p0-wire §1: the ready request reuses the hello result's id instead of
+  // minting a second ULID (Rust core parity).
+  expect(ready.id).toBe(hello.id);
+  // lower_limits(client, offer): the client ceilings win, everything else
+  // passes the offer through unchanged.
+  expect(ready.params.limits).toEqual({
+    maxFrameBytes: 131_072, maxInflight: 16, maxQueuedBytes: 1_048_576,
+    timeoutMs: 4_000, maxSubscriptions: 16, maxModules: 16,
+  });
+  // The ready declaration is the client's own capability set.
+  expect(ready.params.provides).toEqual([...PROVIDER_METHODS]);
+  // The server echoes the reused id; the handshake completes.
+  socket.receive({ jsonrpc: "2.0", id: ready.id, result: s1ReadyResult(ready.params.limits) });
+  await connecting;
+  expect(client.state).toBe("ready");
+});
+
+test("a ready result with an unrelated id is rejected", async () => {
+  FakeWebSocket.instances = [];
+  const { fetchImpl } = fetchStub();
+  const client = new ConexWsClient({
+    origin: "https://host.example",
+    fetch: fetchImpl,
+    WebSocket: FakeWebSocket,
+    reconnect: false,
+    capabilities: {
+      contracts: [alignedContract],
+      providers: [alignedProvider],
+      limits: { maxFrameBytes: 131_072, timeoutMs: 4_000 },
+    },
+  });
+  const connecting = client.connect();
+  await new Promise<void>((resolve) => client.onEvent((e) => { if (e.phase === "negotiating") resolve(); }));
+  const socket = FakeWebSocket.instances[0];
+  socket.open();
+  const hello = JSON.parse(socket.sent[0]);
+  socket.receive({ jsonrpc: "2.0", id: hello.id, result: s1HelloResult() });
+  const ready = JSON.parse(socket.sent[1]);
+  expect(ready.id).toBe(hello.id);
+  // A different ULID is not the reply to our ready (Rust core parity:
+  // ReadyResultIdMismatch).
+  socket.receive({ jsonrpc: "2.0", id: "01ARZ3NDEKTSV4RRFFQ69G5FBB", result: s1ReadyResult(ready.params.limits) });
+  await expect(connecting).rejects.toMatchObject({ code: -32600 });
+});
+
+test("s1 ready frame matches the rust core for the same input", async () => {
+  // 刀8a 对齐断言(两侧同输入同帧):与 crates/conex-core/src/transport_ws/mod.rs
+  // 的 s1_ready_frame_matches_ts_for_same_input 共享同一输入与期待帧;刀8b 把
+  // 字面量提升为共享向量文件。
+  FakeWebSocket.instances = [];
+  const { fetchImpl } = fetchStub();
+  const client = new ConexWsClient({
+    origin: "https://host.example",
+    fetch: fetchImpl,
+    WebSocket: FakeWebSocket,
+    reconnect: false,
+    capabilities: {
+      contracts: [alignedContract],
+      providers: [alignedProvider],
+      limits: { maxFrameBytes: 131_072, timeoutMs: 4_000 },
+    },
+  });
+  const connecting = client.connect();
+  await new Promise<void>((resolve) => client.onEvent((e) => { if (e.phase === "negotiating") resolve(); }));
+  const socket = FakeWebSocket.instances[0];
+  socket.open();
+  const hello = JSON.parse(socket.sent[0]);
+  socket.receive({ jsonrpc: "2.0", id: hello.id, result: s1HelloResult() });
+  const ready = JSON.parse(socket.sent[1]);
+  expect(ready).toEqual({
+    jsonrpc: "2.0",
+    id: hello.id,
+    method: "conex/ready",
+    params: {
+      negotiationId: "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+      profileId: "conex-jsonrpc2-wss",
+      plane: "broker",
+      provides: [...PROVIDER_METHODS],
+      limits: {
+        maxFrameBytes: 131_072, maxInflight: 16, maxQueuedBytes: 1_048_576,
+        timeoutMs: 4_000, maxSubscriptions: 16, maxModules: 16,
+      },
+    },
+  });
+  socket.receive({ jsonrpc: "2.0", id: ready.id, result: s1ReadyResult(ready.params.limits) });
+  await connecting;
+  expect(client.state).toBe("ready");
+  client.close();
 });

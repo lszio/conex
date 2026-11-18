@@ -1,8 +1,9 @@
 use conex_proto::{
-    self, AgentEndpoint, AgentRegisterRequest, EndpointListRequest, EndpointListResult,
-    EndpointSummary,
+    self, AgentEndpoint, AgentRegisterRequest, AgentRegisterResult, EndpointListRequest,
+    EndpointListResult, EndpointSummary,
 };
 use prost::Message;
+use serde_json::json;
 
 #[test]
 fn endpoint_catalog_round_trips_and_preserves_optional_cursor() {
@@ -46,21 +47,23 @@ fn endpoint_catalog_round_trips_and_preserves_optional_cursor() {
 }
 
 #[test]
-fn agent_registration_contains_identity_and_no_secret_field() {
+fn agent_registration_matches_the_live_wire_shape() {
+    // 刀8b: the generated request mirrors the JSON payload the agent runtime
+    // sends inside the protobuf envelope (agentId / endpoints / hostOrigin);
+    // tenant_id and provides were never on that wire and stay reserved.
     let request = AgentRegisterRequest {
         agent_id: "agent-a".into(),
-        tenant_id: "tenant-a".into(),
         endpoints: vec![AgentEndpoint {
             endpoint_id: "notes".into(),
             root: "team".into(),
             methods: vec!["source/read".into()],
         }],
-        provides: vec!["source/read".into()],
-        host_origin: Some("https://host.example".into()),
+        host_origin: Some("conex://host.example".into()),
     };
     let decoded = AgentRegisterRequest::decode(request.encode_to_vec().as_slice()).expect("decode");
     assert_eq!(decoded.agent_id, "agent-a");
     assert_eq!(decoded.endpoints[0].methods, ["source/read"]);
+    assert_eq!(decoded.host_origin.as_deref(), Some("conex://host.example"));
     assert!(!format!("{decoded:?}").contains("token"));
 }
 
@@ -99,7 +102,6 @@ fn invalid_enum_value_is_preserved_on_decode_and_rejected_by_typed_reader() {
 fn registration_vectors_keep_missing_identity_and_duplicate_endpoints_visible() {
     let value = AgentRegisterRequest {
         agent_id: String::new(),
-        tenant_id: "tenant-a".into(),
         endpoints: vec![
             AgentEndpoint {
                 endpoint_id: "notes".into(),
@@ -112,7 +114,6 @@ fn registration_vectors_keep_missing_identity_and_duplicate_endpoints_visible() 
                 methods: vec!["source/list".into()],
             },
         ],
-        provides: vec!["source/read".into()],
         host_origin: None,
     };
     let decoded = AgentRegisterRequest::decode(value.encode_to_vec().as_slice())
@@ -159,4 +160,58 @@ fn partial_scope_and_control_negotiation_round_trip() {
         conex_proto::LinkIdentity::decode(identity.encode_to_vec().as_slice()).expect("decode"),
         identity
     );
+}
+
+#[test]
+fn register_echo_survives_the_protobuf_value_container() {
+    // 刀8b A2:the register 回显走 protobuf WSS 的 google.protobuf.Value 容器,
+    // 其中所有 JSON number 都是二进制 double(agent 实测收到 generation: 1.0)。
+    // 本测试钉住完整信封往返:host 生成投影 → json_to_pbjson → prost 编码 →
+    // agent 解码 → 严格 AgentRegisterResult 解码必须成功;且新旧 host 构造
+    // (手写 json! u64 number vs 生成 double)经 Value 容器后逐字节等价。
+    let legacy = json!({
+        "agentId": "agent-a",
+        "generation": 1u64,
+        "acceptedEndpointIds": ["notes-remote"],
+        "rejectedCapabilities": [],
+    });
+    let mut generated = serde_json::to_value(&conex_proto::AgentRegisterResult {
+        agent_id: "agent-a".into(),
+        generation: 1.0,
+        accepted_endpoint_ids: vec!["notes-remote".into()],
+        rejected_capabilities: Vec::new(),
+    })
+    .unwrap();
+    // The host adapter (ws_transport): pbjson omits empty repeated fields,
+    // the wire always carries `rejectedCapabilities` — re-insert when absent.
+    if generated.get("rejectedCapabilities").is_none() {
+        generated["rejectedCapabilities"] = json!([]);
+    }
+    let to_pb = |value: &serde_json::Value| -> pbjson_types::Value {
+        serde_json::from_value(value.clone()).unwrap_or_default()
+    };
+    // Both host constructions land on the identical wire value.
+    assert_eq!(to_pb(&legacy), to_pb(&generated));
+
+    let message = conex_proto::Message {
+        body: Some(conex_proto::message::Body::Success(conex_proto::Success {
+            request_id: "01ARZ3NDEKTSV4RRFFQ69G5FAV".into(),
+            result: Some(to_pb(&generated)),
+        })),
+    };
+    let encoded = message.encode_to_vec();
+    let decoded = conex_proto::Message::decode(encoded.as_slice()).expect("decode success");
+    let value: serde_json::Value = decoded
+        .body
+        .and_then(|body| match body {
+            conex_proto::message::Body::Success(success) => success
+                .result
+                .map(|result| serde_json::to_value(&result).unwrap_or(serde_json::Value::Null)),
+            _ => None,
+        })
+        .expect("success result");
+    let echo: AgentRegisterResult = serde_json::from_value(value).expect("agent decode");
+    assert_eq!(echo.agent_id, "agent-a");
+    assert_eq!(echo.accepted_endpoint_ids, ["notes-remote"]);
+    assert_eq!(echo.generation, 1.0);
 }

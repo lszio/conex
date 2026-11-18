@@ -79,7 +79,8 @@ async fn ready(
     ws.send(Message::Text(
         json!({
             "jsonrpc": "2.0",
-            "id": "hello",
+            // p0-wire §1: bootstrap request ids are Crockford ULIDs.
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
             "method": "conex/hello",
             "params": {
                 "profileId": "conex-jsonrpc2-wss",
@@ -103,7 +104,8 @@ async fn ready(
     ws.send(Message::Text(
         json!({
             "jsonrpc": "2.0",
-            "id": "ready",
+            // p0-wire §1: bootstrap request ids are Crockford ULIDs.
+            "id": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
             "method": "conex/ready",
             "params": {
                 "negotiationId": negotiation_id,

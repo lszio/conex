@@ -65,7 +65,6 @@ pub const P1_PROVIDES: &[&str] = &[
     "operation/cancel",
     "agent/register",
     "agent/heartbeat",
-    "agent/resolve",
 ];
 
 pub fn build(config: &HostConfig) -> Result<BuiltHost, CallError> {

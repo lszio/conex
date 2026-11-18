@@ -668,22 +668,9 @@ fn broker() -> p::RequestContext {
 }
 fn new_id() -> String {
     // One process-wide monotonic counter: IDs are never reused on a link. Not an idempotency key.
-    static NEXT: Mutex<u128> = Mutex::new(0);
-    let mut next = NEXT.lock().unwrap();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        << 80;
-    *next = now.max(next.checked_add(1).expect("ULID space exhausted"));
-    let mut value = *next;
-    let mut out = [b'0'; 26];
-    const ALPHABET: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    for ch in out.iter_mut().rev() {
-        *ch = ALPHABET[(value & 31) as usize];
-        value >>= 5;
-    }
-    String::from_utf8(out.to_vec()).expect("ASCII ULID")
+    // Delegates to core's mint_ulid — the single ULID algorithm for bootstrap
+    // and business request ids (p0-wire §1).
+    conex_core::transport_ws::mint_ulid()
 }
 // JSON-plane envelope mapping mirrors `conex_proto::wire`, but round-trips raw
 // JSON instead of `pbjson_types::Value`: protobuf Value stores every number as

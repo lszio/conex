@@ -6,16 +6,11 @@
 
 /* eslint-disable */
 import { BinaryReader, BinaryWriter } from "@bufbuild/protobuf/wire";
-import { RejectedCapability } from "./control";
 
 export const protobufPackage = "conex";
 
 export const protobufFileName = "conex/agent.proto";
 
-/**
- * Registration is authenticated by the transport credential; no secret is
- * carried in this message or returned by the host.
- */
 export interface AgentEndpoint {
   endpointId?: string | undefined;
   root?: string | undefined;
@@ -24,17 +19,52 @@ export interface AgentEndpoint {
 
 export interface AgentRegisterRequest {
   agentId?: string | undefined;
-  tenantId?: string | undefined;
   endpoints?: AgentEndpoint[] | undefined;
-  provides?: string[] | undefined;
   hostOrigin?: string | undefined;
 }
 
 export interface AgentRegisterResult {
-  agentId?: string | undefined;
-  linkId?: string | undefined;
+  agentId?:
+    | string
+    | undefined;
+  /**
+   * The result payload rides a google.protobuf.Value container on the
+   * protobuf WSS profile, where every JSON number is a binary double: the
+   * agent always observes `generation: 1.0`. A double is therefore the only
+   * type whose pbjson deserializer accepts the real wire (uint32 would
+   * reject the float via NumberDeserialize); it renders the same JSON
+   * number shape the handwritten json! always produced. Rust tracks
+   * generations as u64 internally; the conversion bounds them to u32 range
+   * before the cast.
+   */
+  generation?: number | undefined;
   acceptedEndpointIds?: string[] | undefined;
-  rejectedCapabilities?: RejectedCapability[] | undefined;
+  rejectedCapabilities?: AgentRejectedEndpoint[] | undefined;
+}
+
+/**
+ * One endpoint claim the host refused, with the reason. The live wire shape
+ * is `[{endpointId, reason}]`; the control-plane `RejectedCapability`
+ * ({method, direction, reason}) does not fit and is not reused here.
+ */
+export interface AgentRejectedEndpoint {
+  endpointId?: string | undefined;
+  reason?: string | undefined;
+}
+
+export interface AgentHeartbeatRequest {
+  agentId?: string | undefined;
+}
+
+export interface AgentHeartbeatResult {
+  agentId?:
+    | string
+    | undefined;
+  /**
+   * The wire carries the heartbeat timestamp as a canonical decimal string,
+   * which is exactly the proto3 JSON mapping for 64-bit ints.
+   */
+  heartbeatAtMs?: string | undefined;
 }
 
 function createBaseAgentEndpoint(): AgentEndpoint {
@@ -148,7 +178,7 @@ export const AgentEndpoint: MessageFns<AgentEndpoint> = {
 };
 
 function createBaseAgentRegisterRequest(): AgentRegisterRequest {
-  return { agentId: "", tenantId: "", endpoints: [], provides: [], hostOrigin: undefined };
+  return { agentId: "", endpoints: [], hostOrigin: undefined };
 }
 
 export const AgentRegisterRequest: MessageFns<AgentRegisterRequest> = {
@@ -156,17 +186,9 @@ export const AgentRegisterRequest: MessageFns<AgentRegisterRequest> = {
     if (message.agentId !== undefined && message.agentId !== "") {
       writer.uint32(10).string(message.agentId);
     }
-    if (message.tenantId !== undefined && message.tenantId !== "") {
-      writer.uint32(18).string(message.tenantId);
-    }
     if (message.endpoints !== undefined && message.endpoints.length !== 0) {
       for (const v of message.endpoints) {
         AgentEndpoint.encode(v!, writer.uint32(26).fork()).join();
-      }
-    }
-    if (message.provides !== undefined && message.provides.length !== 0) {
-      for (const v of message.provides) {
-        writer.uint32(34).string(v!);
       }
     }
     if (message.hostOrigin !== undefined) {
@@ -196,14 +218,6 @@ export const AgentRegisterRequest: MessageFns<AgentRegisterRequest> = {
             message.agentId = reader.string();
             continue;
           }
-          case 2: {
-            if (tag !== 18) {
-              break;
-            }
-
-            message.tenantId = reader.string();
-            continue;
-          }
           case 3: {
             if (tag !== 26) {
               break;
@@ -212,17 +226,6 @@ export const AgentRegisterRequest: MessageFns<AgentRegisterRequest> = {
             const el = AgentEndpoint.decode(reader, reader.uint32());
             if (el !== undefined) {
               message.endpoints!.push(el);
-            }
-            continue;
-          }
-          case 4: {
-            if (tag !== 34) {
-              break;
-            }
-
-            const el = reader.string();
-            if (el !== undefined) {
-              message.provides!.push(el);
             }
             continue;
           }
@@ -253,15 +256,9 @@ export const AgentRegisterRequest: MessageFns<AgentRegisterRequest> = {
         : isSet(object.agent_id)
         ? globalThis.String(object.agent_id)
         : "",
-      tenantId: isSet(object.tenantId)
-        ? globalThis.String(object.tenantId)
-        : isSet(object.tenant_id)
-        ? globalThis.String(object.tenant_id)
-        : "",
       endpoints: globalThis.Array.isArray(object?.endpoints)
         ? object.endpoints.map((e: any) => AgentEndpoint.fromJSON(e))
         : [],
-      provides: globalThis.Array.isArray(object?.provides) ? object.provides.map((e: any) => globalThis.String(e)) : [],
       hostOrigin: isSet(object.hostOrigin)
         ? globalThis.String(object.hostOrigin)
         : isSet(object.host_origin)
@@ -275,14 +272,8 @@ export const AgentRegisterRequest: MessageFns<AgentRegisterRequest> = {
     if (message.agentId !== undefined && message.agentId !== "") {
       obj.agentId = message.agentId;
     }
-    if (message.tenantId !== undefined && message.tenantId !== "") {
-      obj.tenantId = message.tenantId;
-    }
     if (message.endpoints?.length) {
       obj.endpoints = message.endpoints.map((e) => AgentEndpoint.toJSON(e));
-    }
-    if (message.provides?.length) {
-      obj.provides = message.provides;
     }
     if (message.hostOrigin !== undefined) {
       obj.hostOrigin = message.hostOrigin;
@@ -296,16 +287,14 @@ export const AgentRegisterRequest: MessageFns<AgentRegisterRequest> = {
   fromPartial<I extends Exact<DeepPartial<AgentRegisterRequest>, I>>(object: I): AgentRegisterRequest {
     const message = createBaseAgentRegisterRequest();
     message.agentId = object.agentId ?? "";
-    message.tenantId = object.tenantId ?? "";
     message.endpoints = object.endpoints?.map((e) => AgentEndpoint.fromPartial(e)) || [];
-    message.provides = object.provides?.map((e) => e) || [];
     message.hostOrigin = object.hostOrigin ?? undefined;
     return message;
   },
 };
 
 function createBaseAgentRegisterResult(): AgentRegisterResult {
-  return { agentId: "", linkId: "", acceptedEndpointIds: [], rejectedCapabilities: [] };
+  return { agentId: "", generation: 0, acceptedEndpointIds: [], rejectedCapabilities: [] };
 }
 
 export const AgentRegisterResult: MessageFns<AgentRegisterResult> = {
@@ -313,8 +302,8 @@ export const AgentRegisterResult: MessageFns<AgentRegisterResult> = {
     if (message.agentId !== undefined && message.agentId !== "") {
       writer.uint32(10).string(message.agentId);
     }
-    if (message.linkId !== undefined && message.linkId !== "") {
-      writer.uint32(18).string(message.linkId);
+    if (message.generation !== undefined && message.generation !== 0) {
+      writer.uint32(41).double(message.generation);
     }
     if (message.acceptedEndpointIds !== undefined && message.acceptedEndpointIds.length !== 0) {
       for (const v of message.acceptedEndpointIds) {
@@ -323,7 +312,7 @@ export const AgentRegisterResult: MessageFns<AgentRegisterResult> = {
     }
     if (message.rejectedCapabilities !== undefined && message.rejectedCapabilities.length !== 0) {
       for (const v of message.rejectedCapabilities) {
-        RejectedCapability.encode(v!, writer.uint32(34).fork()).join();
+        AgentRejectedEndpoint.encode(v!, writer.uint32(34).fork()).join();
       }
     }
     return writer;
@@ -350,12 +339,12 @@ export const AgentRegisterResult: MessageFns<AgentRegisterResult> = {
             message.agentId = reader.string();
             continue;
           }
-          case 2: {
-            if (tag !== 18) {
+          case 5: {
+            if (tag !== 41) {
               break;
             }
 
-            message.linkId = reader.string();
+            message.generation = reader.double();
             continue;
           }
           case 3: {
@@ -374,7 +363,7 @@ export const AgentRegisterResult: MessageFns<AgentRegisterResult> = {
               break;
             }
 
-            const el = RejectedCapability.decode(reader, reader.uint32());
+            const el = AgentRejectedEndpoint.decode(reader, reader.uint32());
             if (el !== undefined) {
               message.rejectedCapabilities!.push(el);
             }
@@ -399,20 +388,16 @@ export const AgentRegisterResult: MessageFns<AgentRegisterResult> = {
         : isSet(object.agent_id)
         ? globalThis.String(object.agent_id)
         : "",
-      linkId: isSet(object.linkId)
-        ? globalThis.String(object.linkId)
-        : isSet(object.link_id)
-        ? globalThis.String(object.link_id)
-        : "",
+      generation: isSet(object.generation) ? globalThis.Number(object.generation) : 0,
       acceptedEndpointIds: globalThis.Array.isArray(object?.acceptedEndpointIds)
         ? object.acceptedEndpointIds.map((e: any) => globalThis.String(e))
         : globalThis.Array.isArray(object?.accepted_endpoint_ids)
         ? object.accepted_endpoint_ids.map((e: any) => globalThis.String(e))
         : [],
       rejectedCapabilities: globalThis.Array.isArray(object?.rejectedCapabilities)
-        ? object.rejectedCapabilities.map((e: any) => RejectedCapability.fromJSON(e))
+        ? object.rejectedCapabilities.map((e: any) => AgentRejectedEndpoint.fromJSON(e))
         : globalThis.Array.isArray(object?.rejected_capabilities)
-        ? object.rejected_capabilities.map((e: any) => RejectedCapability.fromJSON(e))
+        ? object.rejected_capabilities.map((e: any) => AgentRejectedEndpoint.fromJSON(e))
         : [],
     };
   },
@@ -422,14 +407,14 @@ export const AgentRegisterResult: MessageFns<AgentRegisterResult> = {
     if (message.agentId !== undefined && message.agentId !== "") {
       obj.agentId = message.agentId;
     }
-    if (message.linkId !== undefined && message.linkId !== "") {
-      obj.linkId = message.linkId;
+    if (message.generation !== undefined && message.generation !== 0) {
+      obj.generation = floatToJson(message.generation);
     }
     if (message.acceptedEndpointIds?.length) {
       obj.acceptedEndpointIds = message.acceptedEndpointIds;
     }
     if (message.rejectedCapabilities?.length) {
-      obj.rejectedCapabilities = message.rejectedCapabilities.map((e) => RejectedCapability.toJSON(e));
+      obj.rejectedCapabilities = message.rejectedCapabilities.map((e) => AgentRejectedEndpoint.toJSON(e));
     }
     return obj;
   },
@@ -440,12 +425,271 @@ export const AgentRegisterResult: MessageFns<AgentRegisterResult> = {
   fromPartial<I extends Exact<DeepPartial<AgentRegisterResult>, I>>(object: I): AgentRegisterResult {
     const message = createBaseAgentRegisterResult();
     message.agentId = object.agentId ?? "";
-    message.linkId = object.linkId ?? "";
+    message.generation = object.generation ?? 0;
     message.acceptedEndpointIds = object.acceptedEndpointIds?.map((e) => e) || [];
-    message.rejectedCapabilities = object.rejectedCapabilities?.map((e) => RejectedCapability.fromPartial(e)) || [];
+    message.rejectedCapabilities = object.rejectedCapabilities?.map((e) => AgentRejectedEndpoint.fromPartial(e)) || [];
     return message;
   },
 };
+
+function createBaseAgentRejectedEndpoint(): AgentRejectedEndpoint {
+  return { endpointId: "", reason: "" };
+}
+
+export const AgentRejectedEndpoint: MessageFns<AgentRejectedEndpoint> = {
+  encode(message: AgentRejectedEndpoint, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.endpointId !== undefined && message.endpointId !== "") {
+      writer.uint32(10).string(message.endpointId);
+    }
+    if (message.reason !== undefined && message.reason !== "") {
+      writer.uint32(18).string(message.reason);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): AgentRejectedEndpoint {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseAgentRejectedEndpoint();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.endpointId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.reason = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): AgentRejectedEndpoint {
+    return {
+      endpointId: isSet(object.endpointId)
+        ? globalThis.String(object.endpointId)
+        : isSet(object.endpoint_id)
+        ? globalThis.String(object.endpoint_id)
+        : "",
+      reason: isSet(object.reason) ? globalThis.String(object.reason) : "",
+    };
+  },
+
+  toJSON(message: AgentRejectedEndpoint): unknown {
+    const obj: any = {};
+    if (message.endpointId !== undefined && message.endpointId !== "") {
+      obj.endpointId = message.endpointId;
+    }
+    if (message.reason !== undefined && message.reason !== "") {
+      obj.reason = message.reason;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<AgentRejectedEndpoint>, I>>(base?: I): AgentRejectedEndpoint {
+    return AgentRejectedEndpoint.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<AgentRejectedEndpoint>, I>>(object: I): AgentRejectedEndpoint {
+    const message = createBaseAgentRejectedEndpoint();
+    message.endpointId = object.endpointId ?? "";
+    message.reason = object.reason ?? "";
+    return message;
+  },
+};
+
+function createBaseAgentHeartbeatRequest(): AgentHeartbeatRequest {
+  return { agentId: "" };
+}
+
+export const AgentHeartbeatRequest: MessageFns<AgentHeartbeatRequest> = {
+  encode(message: AgentHeartbeatRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.agentId !== undefined && message.agentId !== "") {
+      writer.uint32(10).string(message.agentId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): AgentHeartbeatRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseAgentHeartbeatRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.agentId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): AgentHeartbeatRequest {
+    return {
+      agentId: isSet(object.agentId)
+        ? globalThis.String(object.agentId)
+        : isSet(object.agent_id)
+        ? globalThis.String(object.agent_id)
+        : "",
+    };
+  },
+
+  toJSON(message: AgentHeartbeatRequest): unknown {
+    const obj: any = {};
+    if (message.agentId !== undefined && message.agentId !== "") {
+      obj.agentId = message.agentId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<AgentHeartbeatRequest>, I>>(base?: I): AgentHeartbeatRequest {
+    return AgentHeartbeatRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<AgentHeartbeatRequest>, I>>(object: I): AgentHeartbeatRequest {
+    const message = createBaseAgentHeartbeatRequest();
+    message.agentId = object.agentId ?? "";
+    return message;
+  },
+};
+
+function createBaseAgentHeartbeatResult(): AgentHeartbeatResult {
+  return { agentId: "", heartbeatAtMs: "0" };
+}
+
+export const AgentHeartbeatResult: MessageFns<AgentHeartbeatResult> = {
+  encode(message: AgentHeartbeatResult, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.agentId !== undefined && message.agentId !== "") {
+      writer.uint32(10).string(message.agentId);
+    }
+    if (message.heartbeatAtMs !== undefined && message.heartbeatAtMs !== "0") {
+      writer.uint32(16).uint64(message.heartbeatAtMs);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): AgentHeartbeatResult {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseAgentHeartbeatResult();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.agentId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.heartbeatAtMs = reader.uint64().toString();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): AgentHeartbeatResult {
+    return {
+      agentId: isSet(object.agentId)
+        ? globalThis.String(object.agentId)
+        : isSet(object.agent_id)
+        ? globalThis.String(object.agent_id)
+        : "",
+      heartbeatAtMs: isSet(object.heartbeatAtMs)
+        ? globalThis.String(object.heartbeatAtMs)
+        : isSet(object.heartbeat_at_ms)
+        ? globalThis.String(object.heartbeat_at_ms)
+        : "0",
+    };
+  },
+
+  toJSON(message: AgentHeartbeatResult): unknown {
+    const obj: any = {};
+    if (message.agentId !== undefined && message.agentId !== "") {
+      obj.agentId = message.agentId;
+    }
+    if (message.heartbeatAtMs !== undefined && message.heartbeatAtMs !== "0") {
+      obj.heartbeatAtMs = message.heartbeatAtMs;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<AgentHeartbeatResult>, I>>(base?: I): AgentHeartbeatResult {
+    return AgentHeartbeatResult.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<AgentHeartbeatResult>, I>>(object: I): AgentHeartbeatResult {
+    const message = createBaseAgentHeartbeatResult();
+    message.agentId = object.agentId ?? "";
+    message.heartbeatAtMs = object.heartbeatAtMs ?? "0";
+    return message;
+  },
+};
+
+function floatToJson(value: number | null | undefined): number | string | null | undefined {
+  return typeof value === "number" && !globalThis.Number.isFinite(value) ? globalThis.String(value) : value;
+}
 
 type Builtin = Date | Function | Uint8Array | string | number | boolean | undefined;
 

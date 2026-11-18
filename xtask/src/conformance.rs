@@ -28,7 +28,8 @@ pub fn run(vectors: &str) -> Result<()> {
     Ok(())
 }
 
-/// P0: cross-language codec vectors (scalars/wire/cid) + policy vectors.
+/// P0: cross-language codec vectors (scalars/wire/cid) + policy vectors +
+/// handshake vectors (刀8b C2, generated from the Rust core state machine).
 fn p0_steps() -> Vec<(&'static str, &'static str, Vec<&'static str>)> {
     vec![
         (
@@ -55,6 +56,16 @@ fn p0_steps() -> Vec<(&'static str, &'static str, Vec<&'static str>)> {
                 "sdk/typescript/tests/wire.test.ts",
                 "sdk/typescript/tests/cid.test.ts",
             ],
+        ),
+        (
+            "rust p0 handshake vectors",
+            "cargo",
+            vec!["test", "-p", "conex-core", "--test", "handshake_vectors"],
+        ),
+        (
+            "ts p0 handshake vectors",
+            "bun",
+            vec!["test", "sdk/typescript/tests/handshake-vectors.test.ts"],
         ),
         (
             "rust p0 policy",
