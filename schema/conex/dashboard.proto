@@ -69,6 +69,10 @@ message ClientSummary {
   // Last round trip this client was measured on, in milliseconds. 0 means no
   // hello has been exchanged with it yet.
   uint64 last_round_trip_ms = 9;
+  // Files this client currently offers to its group (刀13:此前 wire-only)。
+  uint32 files_shared = 10;
+  // Total bytes of those files (uint64 → JSON 十进制字符串,见 ClientStatusResponse)。
+  uint64 shared_bytes = 11;
 }
 
 message ClientListResponse {
@@ -140,4 +144,13 @@ message ClientStatusResponse {
   uint32 clients_online = 1;
   uint32 groups_online = 2;
   repeated GroupStatus groups = 3;
+  // Process-lifecycle cumulative counters (刀12 ConnectionStats,刀13 入 proto)。
+  // uint64 过 JSON 面一律十进制字符串;uint32 计数(clients_online/groups_online
+  // 与 GroupStatus.files_shared/round_trips)过 JSON 面一律 JSON 数字——计数器
+  // 的 JSON 编码遵循 proto JSON 规范(刀13 口径,见 docs/contracts/p0-wire.md §1)。
+  uint64 connections_accepted_total = 4;
+  uint64 connections_closed_total = 5;
+  uint64 hello_round_trips_total = 6;
+  uint64 files_shared_total = 7;
+  uint64 bytes_shared_total = 8;
 }

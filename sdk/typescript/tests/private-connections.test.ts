@@ -60,28 +60,29 @@ test("connections() surfaces auth and shape errors as thrown ConexErrors", async
   await expect(malformed.client.connections()).rejects.toThrow(/malformed/);
 });
 
-test("client/status generated face vs broker wire: uint32 counters typing gap", () => {
-  // 已知契约缺口(刀12 记录,候选刀13):broker 的 JSON-RPC 面把全部 counter
-  // 十进制字符串化(broker.rs 刻意为之)。生成面只有一半对齐:
-  // - uint64 字段(sharedBytes 等)生成类型就是 string,wire 直传无损;
-  // - uint32 字段(clientsOnline/groupsOnline/roundTrips/filesShared)生成
-  //   类型是 number,而 wire 是字符串——fromJSON 以 Number 化容忍,在 uint32
-  //   量程内无损,但类型声明与真实 wire 不符。
-  // 正解只能落在契约面(proto 口径统一),不是手改生成文件——手改会被
-  // generate --check 判漂移,本仓库以生成器字节一致为门禁。
+test("client/status counters follow proto JSON canon on the wire (刀13)", () => {
+  // 刀13 口径落地:计数器的 JSON 编码遵循 proto JSON 规范——uint32 计数
+  // (clientsOnline/groupsOnline/roundTrips/filesShared)是 JSON 数字,与生成
+  // 类型(number)一致;uint64(时间戳/sharedBytes/五个累计)是十进制字符串,
+  // 与生成类型(string)一致。刀12 记录的类型口径差就此闭合。
   const status = ClientStatusResponse.fromJSON({
-    clientsOnline: "2",
-    groupsOnline: "1",
+    clientsOnline: 2,
+    groupsOnline: 1,
+    connectionsAcceptedTotal: "31",
+    connectionsClosedTotal: "29",
   });
   expect(status.clientsOnline).toBe(2);
   expect(status.groupsOnline).toBe(1);
+  // uint64 累计:proto 声明后生成面(string)与 wire 直传一致。
+  expect(status.connectionsAcceptedTotal).toBe("31");
+  expect(status.connectionsClosedTotal).toBe("29");
 
   const group = GroupStatus.fromJSON({
     groupKey: "k",
     label: "",
-    clientsOnline: "2",
-    roundTrips: "4",
-    filesShared: "1",
+    clientsOnline: 2,
+    roundTrips: 4,
+    filesShared: 1,
     sharedBytes: "18446744073709551615",
   });
   expect(group.clientsOnline).toBe(2);

@@ -1490,6 +1490,12 @@ pub struct ClientSummary {
     /// hello has been exchanged with it yet.
     #[prost(uint64, tag = "9")]
     pub last_round_trip_ms: u64,
+    /// Files this client currently offers to its group (刀13:此前 wire-only)。
+    #[prost(uint32, tag = "10")]
+    pub files_shared: u32,
+    /// Total bytes of those files (uint64 → JSON 十进制字符串,见 ClientStatusResponse)。
+    #[prost(uint64, tag = "11")]
+    pub shared_bytes: u64,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClientListResponse {
@@ -1582,6 +1588,20 @@ pub struct ClientStatusResponse {
     pub groups_online: u32,
     #[prost(message, repeated, tag = "3")]
     pub groups: ::prost::alloc::vec::Vec<GroupStatus>,
+    /// Process-lifecycle cumulative counters (刀12 ConnectionStats,刀13 入 proto)。
+    /// uint64 过 JSON 面一律十进制字符串;uint32 计数(clients_online/groups_online
+    /// 与 GroupStatus.files_shared/round_trips)过 JSON 面一律 JSON 数字——计数器
+    /// 的 JSON 编码遵循 proto JSON 规范(刀13 口径,见 docs/contracts/p0-wire.md §1)。
+    #[prost(uint64, tag = "4")]
+    pub connections_accepted_total: u64,
+    #[prost(uint64, tag = "5")]
+    pub connections_closed_total: u64,
+    #[prost(uint64, tag = "6")]
+    pub hello_round_trips_total: u64,
+    #[prost(uint64, tag = "7")]
+    pub files_shared_total: u64,
+    #[prost(uint64, tag = "8")]
+    pub bytes_shared_total: u64,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AuthorizedScope {

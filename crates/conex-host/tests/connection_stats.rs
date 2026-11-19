@@ -383,9 +383,10 @@ async fn an_accepted_link_counts_once_and_its_close_once() {
     // The same counters through the WSS projection, client/status top level.
     let status = call(&mut socket, "client/status", json!({})).await;
     let result = &status["result"];
+    // 刀13 口径:uint32 计数是 JSON 数字,uint64 累计是十进制字符串。
+    assert_eq!(result["clientsOnline"], json!(1));
+    assert_eq!(result["groupsOnline"], json!(1));
     for field in [
-        "clientsOnline",
-        "groupsOnline",
         "connectionsAcceptedTotal",
         "connectionsClosedTotal",
         "helloRoundTripsTotal",
@@ -395,7 +396,6 @@ async fn an_accepted_link_counts_once_and_its_close_once() {
         assert_decimal_string(field, &result[field]);
     }
     assert_eq!(result["connectionsAcceptedTotal"], json!("1"));
-    assert_eq!(result["clientsOnline"], json!("1"));
 
     // A clean close: the host sees the Close frame, the link ends once.
     socket.close(None).await.expect("send close");

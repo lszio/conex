@@ -13440,6 +13440,21 @@ impl serde::Serialize for ClientStatusResponse {
         if !self.groups.is_empty() {
             len += 1;
         }
+        if self.connections_accepted_total != 0 {
+            len += 1;
+        }
+        if self.connections_closed_total != 0 {
+            len += 1;
+        }
+        if self.hello_round_trips_total != 0 {
+            len += 1;
+        }
+        if self.files_shared_total != 0 {
+            len += 1;
+        }
+        if self.bytes_shared_total != 0 {
+            len += 1;
+        }
         let mut struct_ser = serializer.serialize_struct("conex.ClientStatusResponse", len)?;
         if self.clients_online != 0 {
             struct_ser.serialize_field("clientsOnline", &self.clients_online)?;
@@ -13449,6 +13464,31 @@ impl serde::Serialize for ClientStatusResponse {
         }
         if !self.groups.is_empty() {
             struct_ser.serialize_field("groups", &self.groups)?;
+        }
+        if self.connections_accepted_total != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("connectionsAcceptedTotal", ToString::to_string(&self.connections_accepted_total).as_str())?;
+        }
+        if self.connections_closed_total != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("connectionsClosedTotal", ToString::to_string(&self.connections_closed_total).as_str())?;
+        }
+        if self.hello_round_trips_total != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("helloRoundTripsTotal", ToString::to_string(&self.hello_round_trips_total).as_str())?;
+        }
+        if self.files_shared_total != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("filesSharedTotal", ToString::to_string(&self.files_shared_total).as_str())?;
+        }
+        if self.bytes_shared_total != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("bytesSharedTotal", ToString::to_string(&self.bytes_shared_total).as_str())?;
         }
         struct_ser.end()
     }
@@ -13465,6 +13505,16 @@ impl<'de> serde::Deserialize<'de> for ClientStatusResponse {
             "groups_online",
             "groupsOnline",
             "groups",
+            "connections_accepted_total",
+            "connectionsAcceptedTotal",
+            "connections_closed_total",
+            "connectionsClosedTotal",
+            "hello_round_trips_total",
+            "helloRoundTripsTotal",
+            "files_shared_total",
+            "filesSharedTotal",
+            "bytes_shared_total",
+            "bytesSharedTotal",
         ];
 
         #[allow(clippy::enum_variant_names)]
@@ -13472,6 +13522,11 @@ impl<'de> serde::Deserialize<'de> for ClientStatusResponse {
             ClientsOnline,
             GroupsOnline,
             Groups,
+            ConnectionsAcceptedTotal,
+            ConnectionsClosedTotal,
+            HelloRoundTripsTotal,
+            FilesSharedTotal,
+            BytesSharedTotal,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -13496,6 +13551,11 @@ impl<'de> serde::Deserialize<'de> for ClientStatusResponse {
                             "clientsOnline" | "clients_online" => Ok(GeneratedField::ClientsOnline),
                             "groupsOnline" | "groups_online" => Ok(GeneratedField::GroupsOnline),
                             "groups" => Ok(GeneratedField::Groups),
+                            "connectionsAcceptedTotal" | "connections_accepted_total" => Ok(GeneratedField::ConnectionsAcceptedTotal),
+                            "connectionsClosedTotal" | "connections_closed_total" => Ok(GeneratedField::ConnectionsClosedTotal),
+                            "helloRoundTripsTotal" | "hello_round_trips_total" => Ok(GeneratedField::HelloRoundTripsTotal),
+                            "filesSharedTotal" | "files_shared_total" => Ok(GeneratedField::FilesSharedTotal),
+                            "bytesSharedTotal" | "bytes_shared_total" => Ok(GeneratedField::BytesSharedTotal),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
                         }
                     }
@@ -13518,6 +13578,11 @@ impl<'de> serde::Deserialize<'de> for ClientStatusResponse {
                 let mut clients_online__ = None;
                 let mut groups_online__ = None;
                 let mut groups__ = None;
+                let mut connections_accepted_total__ = None;
+                let mut connections_closed_total__ = None;
+                let mut hello_round_trips_total__ = None;
+                let mut files_shared_total__ = None;
+                let mut bytes_shared_total__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
                         GeneratedField::ClientsOnline => {
@@ -13542,12 +13607,57 @@ impl<'de> serde::Deserialize<'de> for ClientStatusResponse {
                             }
                             groups__ = Some(map_.next_value()?);
                         }
+                        GeneratedField::ConnectionsAcceptedTotal => {
+                            if connections_accepted_total__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionsAcceptedTotal"));
+                            }
+                            connections_accepted_total__ = 
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::ConnectionsClosedTotal => {
+                            if connections_closed_total__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("connectionsClosedTotal"));
+                            }
+                            connections_closed_total__ = 
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::HelloRoundTripsTotal => {
+                            if hello_round_trips_total__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("helloRoundTripsTotal"));
+                            }
+                            hello_round_trips_total__ = 
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::FilesSharedTotal => {
+                            if files_shared_total__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("filesSharedTotal"));
+                            }
+                            files_shared_total__ = 
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::BytesSharedTotal => {
+                            if bytes_shared_total__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("bytesSharedTotal"));
+                            }
+                            bytes_shared_total__ = 
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
                     }
                 }
                 Ok(ClientStatusResponse {
                     clients_online: clients_online__.unwrap_or_default(),
                     groups_online: groups_online__.unwrap_or_default(),
                     groups: groups__.unwrap_or_default(),
+                    connections_accepted_total: connections_accepted_total__.unwrap_or_default(),
+                    connections_closed_total: connections_closed_total__.unwrap_or_default(),
+                    hello_round_trips_total: hello_round_trips_total__.unwrap_or_default(),
+                    files_shared_total: files_shared_total__.unwrap_or_default(),
+                    bytes_shared_total: bytes_shared_total__.unwrap_or_default(),
                 })
             }
         }
@@ -13589,6 +13699,12 @@ impl serde::Serialize for ClientSummary {
         if self.last_round_trip_ms != 0 {
             len += 1;
         }
+        if self.files_shared != 0 {
+            len += 1;
+        }
+        if self.shared_bytes != 0 {
+            len += 1;
+        }
         let mut struct_ser = serializer.serialize_struct("conex.ClientSummary", len)?;
         if !self.link_id.is_empty() {
             struct_ser.serialize_field("linkId", &self.link_id)?;
@@ -13623,6 +13739,14 @@ impl serde::Serialize for ClientSummary {
             #[allow(clippy::needless_borrows_for_generic_args)]
             struct_ser.serialize_field("lastRoundTripMs", ToString::to_string(&self.last_round_trip_ms).as_str())?;
         }
+        if self.files_shared != 0 {
+            struct_ser.serialize_field("filesShared", &self.files_shared)?;
+        }
+        if self.shared_bytes != 0 {
+            #[allow(clippy::needless_borrow)]
+            #[allow(clippy::needless_borrows_for_generic_args)]
+            struct_ser.serialize_field("sharedBytes", ToString::to_string(&self.shared_bytes).as_str())?;
+        }
         struct_ser.end()
     }
 }
@@ -13650,6 +13774,10 @@ impl<'de> serde::Deserialize<'de> for ClientSummary {
             "groupKey",
             "last_round_trip_ms",
             "lastRoundTripMs",
+            "files_shared",
+            "filesShared",
+            "shared_bytes",
+            "sharedBytes",
         ];
 
         #[allow(clippy::enum_variant_names)]
@@ -13663,6 +13791,8 @@ impl<'de> serde::Deserialize<'de> for ClientSummary {
             UserAgent,
             GroupKey,
             LastRoundTripMs,
+            FilesShared,
+            SharedBytes,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -13693,6 +13823,8 @@ impl<'de> serde::Deserialize<'de> for ClientSummary {
                             "userAgent" | "user_agent" => Ok(GeneratedField::UserAgent),
                             "groupKey" | "group_key" => Ok(GeneratedField::GroupKey),
                             "lastRoundTripMs" | "last_round_trip_ms" => Ok(GeneratedField::LastRoundTripMs),
+                            "filesShared" | "files_shared" => Ok(GeneratedField::FilesShared),
+                            "sharedBytes" | "shared_bytes" => Ok(GeneratedField::SharedBytes),
                             _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
                         }
                     }
@@ -13721,6 +13853,8 @@ impl<'de> serde::Deserialize<'de> for ClientSummary {
                 let mut user_agent__ = None;
                 let mut group_key__ = None;
                 let mut last_round_trip_ms__ = None;
+                let mut files_shared__ = None;
+                let mut shared_bytes__ = None;
                 while let Some(k) = map_.next_key()? {
                     match k {
                         GeneratedField::LinkId => {
@@ -13783,6 +13917,22 @@ impl<'de> serde::Deserialize<'de> for ClientSummary {
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
                         }
+                        GeneratedField::FilesShared => {
+                            if files_shared__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("filesShared"));
+                            }
+                            files_shared__ = 
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
+                        GeneratedField::SharedBytes => {
+                            if shared_bytes__.is_some() {
+                                return Err(serde::de::Error::duplicate_field("sharedBytes"));
+                            }
+                            shared_bytes__ = 
+                                Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
+                            ;
+                        }
                     }
                 }
                 Ok(ClientSummary {
@@ -13795,6 +13945,8 @@ impl<'de> serde::Deserialize<'de> for ClientSummary {
                     user_agent: user_agent__.unwrap_or_default(),
                     group_key: group_key__.unwrap_or_default(),
                     last_round_trip_ms: last_round_trip_ms__.unwrap_or_default(),
+                    files_shared: files_shared__.unwrap_or_default(),
+                    shared_bytes: shared_bytes__.unwrap_or_default(),
                 })
             }
         }

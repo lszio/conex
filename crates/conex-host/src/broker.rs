@@ -633,8 +633,9 @@ impl Broker {
                 // individual row, name or file is projected here, so it leaks
                 // nothing a group-scoped `client/list` would not.
                 let groups = registry.group_status();
-                // 刀12:进程生命周期累计计数,单一来源 ConnectionStats。uint64
-                // 过 JSON 面一律十进制字符串,与本方法既有字段一致。
+                // 刀12:进程生命周期累计计数,单一来源 ConnectionStats;刀13
+                // 起 proto 声明并定编码口径——uint64 过 JSON 面一律十进制
+                // 字符串,uint32 计数一律 JSON 数字(proto JSON 规范)。
                 let stats = self
                     .deps
                     .connection_stats
@@ -642,8 +643,8 @@ impl Broker {
                     .map(|stats| stats.snapshot())
                     .unwrap_or_default();
                 Ok(json!({
-                    "clientsOnline": registry.online_count().to_string(),
-                    "groupsOnline": groups.len().to_string(),
+                    "clientsOnline": u32::try_from(registry.online_count()).unwrap_or(u32::MAX),
+                    "groupsOnline": u32::try_from(groups.len()).unwrap_or(u32::MAX),
                     "connectionsAcceptedTotal": stats.accepted_total.to_string(),
                     "connectionsClosedTotal": stats.closed_total.to_string(),
                     "helloRoundTripsTotal": stats.hello_round_trips_total.to_string(),
@@ -656,11 +657,11 @@ impl Broker {
                             // Always empty: the group text is the join secret
                             // and is never projected into host-wide stats.
                             "label": "",
-                            "clientsOnline": group.clients_online.to_string(),
+                            "clientsOnline": group.clients_online,
                             "lastRoundTripMs": group.last_round_trip_ms.to_string(),
                             "avgRoundTripMs": group.avg_round_trip_ms.to_string(),
-                            "roundTrips": group.round_trips.to_string(),
-                            "filesShared": group.files_shared.to_string(),
+                            "roundTrips": group.round_trips,
+                            "filesShared": group.files_shared,
                             "sharedBytes": group.shared_bytes.to_string(),
                         }))
                         .collect::<Vec<Value>>(),
@@ -924,7 +925,9 @@ fn client_to_json(entry: crate::clients::ClientEntry) -> Value {
         "groupKey": entry.group_key,
         "lastRoundTripMs": entry.last_round_trip_ms.to_string(),
         "avgRoundTripMs": entry.avg_round_trip_ms().to_string(),
-        "filesShared": entry.files_shared.to_string(),
+        // uint32 计数过 JSON 面是数字;uint64(connected/lastSeen/roundTrip ms、
+        // sharedBytes)保持十进制字符串——proto JSON 规范(刀13)。
+        "filesShared": entry.files_shared,
         "sharedBytes": entry.shared_bytes.to_string(),
     })
 }

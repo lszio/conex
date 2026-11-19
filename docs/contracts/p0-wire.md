@@ -17,6 +17,7 @@ Notification { jsonrpc:"2.0", method, params }
 
 - `id` 必须是 26 字符 Crockford base32 ULID 字符串（首字符 ≤ `7`）；通知省略 `id`；解析错误无法关联时用 `id:null`。
 - WSS bootstrap 帧（design §4.4：`conex/hello`、`conex/ready` 请求）的 `id` 适用同一条款：必须是同规则 ULID。server 必须拒绝非 ULID（或非字符串）请求 id；ready 请求复用 hello 结果回显的 id，不得另铸新 id；ready 结果的 `id` 必须与 ready 请求一致，客户端按此关联校验。
+- **计数器编码口径（刀13）**：凡 proto 声明为 `uint32` 的计数字段（如 `clients_online`/`groups_online`/`round_trips`/`files_shared`），JSON 面一律编码为 JSON 数字；proto 声明为 `uint64` 的字段（时间戳、`shared_bytes`、进程级累计），JSON 面一律编码为十进制字符串（proto JSON 规范的 64 位规则，避免 Number 化丢精度）。`client/status`、`client/list` 行与 `client/hello` 的 `roundTripMs` 遵循此口径；hub 私有 HTTP 面 `/private/connections` 是独立的手写契约（全字段十进制字符串，见其 SDK 类型）。
 - 顶层只允许 `jsonrpc/id/method/params/result/error`；未知字段与重复字段一律拒绝（重复键不得先被 map 覆盖）。
 - 不支持 JSON-RPC batch；收到数组直接拒绝，不执行其中任何一项。
 - `method` 不能与 `result`/`error` 同时出现；`success`/`error` 不能同时出现。

@@ -700,18 +700,18 @@ async fn a_cross_group_hello_is_refused_but_a_same_group_one_round_trips() {
         .iter()
         .find(|group| group["groupKey"].as_str() == Some(team_key.as_str()))
         .expect("team-a row");
-    // uint32/uint64 fields cross the JSON plane as decimal strings, matching
-    // every other length and counter in this protocol.
-    assert_eq!(team["clientsOnline"].as_str(), Some("2"));
-    assert_eq!(team["roundTrips"].as_str(), Some("2"), "both ends count");
+    // 刀13 口径:uint32 计数 cross the JSON plane as JSON numbers;uint64
+    // (latency, sharedBytes) stay decimal strings.
+    assert_eq!(team["clientsOnline"].as_u64(), Some(2));
+    assert_eq!(team["roundTrips"].as_u64(), Some(2), "both ends count");
     // The group text is the join secret: stats rows carry the key only, the
     // label is always empty on the wire.
     assert_eq!(team["label"].as_str(), Some(""));
     // Coarse millisecond clocks legitimately measure 0 for a fast loopback
     // hello; what distinguishes a live measurement from an unmeasured field
-    // is the decimal-string encoding, and the roundTrips counter above proves
-    // the exchange happened. Both samples can be zero on sub-millisecond
-    // loopbacks, so only parseability is asserted here.
+    // is the decimal-string encoding (uint64 canon), and the roundTrips
+    // counter above proves the exchange happened. Both samples can be zero on
+    // sub-millisecond loopbacks, so only parseability is asserted here.
     let latency =
         |value: &serde_json::Value| value.as_str().and_then(|text| text.parse::<u64>().ok());
     assert!(
@@ -719,8 +719,8 @@ async fn a_cross_group_hello_is_refused_but_a_same_group_one_round_trips() {
         "lastRoundTripMs must be a decimal-string measurement"
     );
     // Two groups exist on this host, and both are reported as counters only.
-    assert_eq!(status["result"]["groupsOnline"].as_str(), Some("2"));
-    assert_eq!(status["result"]["clientsOnline"].as_str(), Some("3"));
+    assert_eq!(status["result"]["groupsOnline"].as_u64(), Some(2));
+    assert_eq!(status["result"]["clientsOnline"].as_u64(), Some(3));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

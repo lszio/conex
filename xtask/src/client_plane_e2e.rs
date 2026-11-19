@@ -737,10 +737,12 @@ async fn scenario(addr: SocketAddr) -> Result<String> {
         bail!("CP-07: connection/list must carry alice's own link: {connections}");
     }
     let status = alice.call("client/status", json!({})).await?;
-    if status["clientsOnline"].as_str() != Some("3") {
+    // 刀13 口径:uint32 计数(clientsOnline/groupsOnline/roundTrips/filesShared)
+    // 是 JSON 数字;uint64(sharedBytes、时间戳)是十进制字符串。
+    if status["clientsOnline"].as_u64() != Some(3) {
         bail!("CP-07: three visitors online: {status}");
     }
-    if status["groupsOnline"].as_str() != Some("2") {
+    if status["groupsOnline"].as_u64() != Some(2) {
         bail!("CP-07: two groups on this host: {status}");
     }
     let groups = status["groups"].as_array().context("groups")?;
@@ -748,10 +750,10 @@ async fn scenario(addr: SocketAddr) -> Result<String> {
         .iter()
         .find(|group| group["groupKey"] == alice.group_key.as_str())
         .context("own group row")?;
-    if own["clientsOnline"].as_str() != Some("2")
+    if own["clientsOnline"].as_u64() != Some(2)
         || own["label"].as_str() != Some("")
         || decimal(&own["roundTrips"]) < 2
-        || own["filesShared"].as_str() != Some("1")
+        || own["filesShared"].as_u64() != Some(1)
         || own["sharedBytes"].as_str() != Some(payload.len().to_string().as_str())
     {
         bail!("CP-07: own group row must count peers, trips and bytes: {status}");
@@ -760,8 +762,7 @@ async fn scenario(addr: SocketAddr) -> Result<String> {
         .iter()
         .find(|group| group["groupKey"] == outsider.group_key.as_str())
         .context("outsider group row")?;
-    if foreign["clientsOnline"].as_str() != Some("1") || foreign["roundTrips"].as_str() != Some("0")
-    {
+    if foreign["clientsOnline"].as_u64() != Some(1) || foreign["roundTrips"].as_u64() != Some(0) {
         bail!("CP-07: the outsider group must be counters-only: {status}");
     }
     println!(
@@ -791,7 +792,7 @@ async fn scenario(addr: SocketAddr) -> Result<String> {
         );
     }
     let after = bob.call("client/status", json!({})).await?;
-    if after["clientsOnline"].as_str() != Some("2") {
+    if after["clientsOnline"].as_u64() != Some(2) {
         bail!("CP-08: online count must drop to 2 after alice left: {after}");
     }
     let groups = after["groups"].as_array().context("groups")?;
@@ -799,7 +800,7 @@ async fn scenario(addr: SocketAddr) -> Result<String> {
         .iter()
         .find(|group| group["groupKey"] == bob.group_key.as_str())
         .context("own group row")?;
-    if own["clientsOnline"].as_str() != Some("1") || own["filesShared"].as_str() != Some("0") {
+    if own["clientsOnline"].as_u64() != Some(1) || own["filesShared"].as_u64() != Some(0) {
         bail!("CP-08: the group must be bob-only with nothing shared: {after}");
     }
     println!(

@@ -100,7 +100,15 @@ export interface ClientSummary {
    * Last round trip this client was measured on, in milliseconds. 0 means no
    * hello has been exchanged with it yet.
    */
-  lastRoundTripMs?: string | undefined;
+  lastRoundTripMs?:
+    | string
+    | undefined;
+  /** Files this client currently offers to its group (刀13:此前 wire-only)。 */
+  filesShared?:
+    | number
+    | undefined;
+  /** Total bytes of those files (uint64 → JSON 十进制字符串,见 ClientStatusResponse)。 */
+  sharedBytes?: string | undefined;
 }
 
 export interface ClientListResponse {
@@ -194,7 +202,20 @@ export interface GroupStatus {
 export interface ClientStatusResponse {
   clientsOnline?: number | undefined;
   groupsOnline?: number | undefined;
-  groups?: GroupStatus[] | undefined;
+  groups?:
+    | GroupStatus[]
+    | undefined;
+  /**
+   * Process-lifecycle cumulative counters (刀12 ConnectionStats,刀13 入 proto)。
+   * uint64 过 JSON 面一律十进制字符串;uint32 计数(clients_online/groups_online
+   * 与 GroupStatus.files_shared/round_trips)过 JSON 面一律 JSON 数字——计数器
+   * 的 JSON 编码遵循 proto JSON 规范(刀13 口径,见 docs/contracts/p0-wire.md §1)。
+   */
+  connectionsAcceptedTotal?: string | undefined;
+  connectionsClosedTotal?: string | undefined;
+  helloRoundTripsTotal?: string | undefined;
+  filesSharedTotal?: string | undefined;
+  bytesSharedTotal?: string | undefined;
 }
 
 function createBaseConnectionListRequest(): ConnectionListRequest {
@@ -944,6 +965,8 @@ function createBaseClientSummary(): ClientSummary {
     userAgent: "",
     groupKey: "",
     lastRoundTripMs: "0",
+    filesShared: 0,
+    sharedBytes: "0",
   };
 }
 
@@ -975,6 +998,12 @@ export const ClientSummary: MessageFns<ClientSummary> = {
     }
     if (message.lastRoundTripMs !== undefined && message.lastRoundTripMs !== "0") {
       writer.uint32(72).uint64(message.lastRoundTripMs);
+    }
+    if (message.filesShared !== undefined && message.filesShared !== 0) {
+      writer.uint32(80).uint32(message.filesShared);
+    }
+    if (message.sharedBytes !== undefined && message.sharedBytes !== "0") {
+      writer.uint32(88).uint64(message.sharedBytes);
     }
     return writer;
   },
@@ -1064,6 +1093,22 @@ export const ClientSummary: MessageFns<ClientSummary> = {
             message.lastRoundTripMs = reader.uint64().toString();
             continue;
           }
+          case 10: {
+            if (tag !== 80) {
+              break;
+            }
+
+            message.filesShared = reader.uint32();
+            continue;
+          }
+          case 11: {
+            if (tag !== 88) {
+              break;
+            }
+
+            message.sharedBytes = reader.uint64().toString();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -1119,6 +1164,16 @@ export const ClientSummary: MessageFns<ClientSummary> = {
         : isSet(object.last_round_trip_ms)
         ? globalThis.String(object.last_round_trip_ms)
         : "0",
+      filesShared: isSet(object.filesShared)
+        ? globalThis.Number(object.filesShared)
+        : isSet(object.files_shared)
+        ? globalThis.Number(object.files_shared)
+        : 0,
+      sharedBytes: isSet(object.sharedBytes)
+        ? globalThis.String(object.sharedBytes)
+        : isSet(object.shared_bytes)
+        ? globalThis.String(object.shared_bytes)
+        : "0",
     };
   },
 
@@ -1151,6 +1206,12 @@ export const ClientSummary: MessageFns<ClientSummary> = {
     if (message.lastRoundTripMs !== undefined && message.lastRoundTripMs !== "0") {
       obj.lastRoundTripMs = message.lastRoundTripMs;
     }
+    if (message.filesShared !== undefined && message.filesShared !== 0) {
+      obj.filesShared = Math.round(message.filesShared);
+    }
+    if (message.sharedBytes !== undefined && message.sharedBytes !== "0") {
+      obj.sharedBytes = message.sharedBytes;
+    }
     return obj;
   },
 
@@ -1170,6 +1231,8 @@ export const ClientSummary: MessageFns<ClientSummary> = {
     message.userAgent = object.userAgent ?? "";
     message.groupKey = object.groupKey ?? "";
     message.lastRoundTripMs = object.lastRoundTripMs ?? "0";
+    message.filesShared = object.filesShared ?? 0;
+    message.sharedBytes = object.sharedBytes ?? "0";
     return message;
   },
 };
@@ -1889,7 +1952,16 @@ export const GroupStatus: MessageFns<GroupStatus> = {
 };
 
 function createBaseClientStatusResponse(): ClientStatusResponse {
-  return { clientsOnline: 0, groupsOnline: 0, groups: [] };
+  return {
+    clientsOnline: 0,
+    groupsOnline: 0,
+    groups: [],
+    connectionsAcceptedTotal: "0",
+    connectionsClosedTotal: "0",
+    helloRoundTripsTotal: "0",
+    filesSharedTotal: "0",
+    bytesSharedTotal: "0",
+  };
 }
 
 export const ClientStatusResponse: MessageFns<ClientStatusResponse> = {
@@ -1904,6 +1976,21 @@ export const ClientStatusResponse: MessageFns<ClientStatusResponse> = {
       for (const v of message.groups) {
         GroupStatus.encode(v!, writer.uint32(26).fork()).join();
       }
+    }
+    if (message.connectionsAcceptedTotal !== undefined && message.connectionsAcceptedTotal !== "0") {
+      writer.uint32(32).uint64(message.connectionsAcceptedTotal);
+    }
+    if (message.connectionsClosedTotal !== undefined && message.connectionsClosedTotal !== "0") {
+      writer.uint32(40).uint64(message.connectionsClosedTotal);
+    }
+    if (message.helloRoundTripsTotal !== undefined && message.helloRoundTripsTotal !== "0") {
+      writer.uint32(48).uint64(message.helloRoundTripsTotal);
+    }
+    if (message.filesSharedTotal !== undefined && message.filesSharedTotal !== "0") {
+      writer.uint32(56).uint64(message.filesSharedTotal);
+    }
+    if (message.bytesSharedTotal !== undefined && message.bytesSharedTotal !== "0") {
+      writer.uint32(64).uint64(message.bytesSharedTotal);
     }
     return writer;
   },
@@ -1948,6 +2035,46 @@ export const ClientStatusResponse: MessageFns<ClientStatusResponse> = {
             }
             continue;
           }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.connectionsAcceptedTotal = reader.uint64().toString();
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.connectionsClosedTotal = reader.uint64().toString();
+            continue;
+          }
+          case 6: {
+            if (tag !== 48) {
+              break;
+            }
+
+            message.helloRoundTripsTotal = reader.uint64().toString();
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.filesSharedTotal = reader.uint64().toString();
+            continue;
+          }
+          case 8: {
+            if (tag !== 64) {
+              break;
+            }
+
+            message.bytesSharedTotal = reader.uint64().toString();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -1973,6 +2100,31 @@ export const ClientStatusResponse: MessageFns<ClientStatusResponse> = {
         ? globalThis.Number(object.groups_online)
         : 0,
       groups: globalThis.Array.isArray(object?.groups) ? object.groups.map((e: any) => GroupStatus.fromJSON(e)) : [],
+      connectionsAcceptedTotal: isSet(object.connectionsAcceptedTotal)
+        ? globalThis.String(object.connectionsAcceptedTotal)
+        : isSet(object.connections_accepted_total)
+        ? globalThis.String(object.connections_accepted_total)
+        : "0",
+      connectionsClosedTotal: isSet(object.connectionsClosedTotal)
+        ? globalThis.String(object.connectionsClosedTotal)
+        : isSet(object.connections_closed_total)
+        ? globalThis.String(object.connections_closed_total)
+        : "0",
+      helloRoundTripsTotal: isSet(object.helloRoundTripsTotal)
+        ? globalThis.String(object.helloRoundTripsTotal)
+        : isSet(object.hello_round_trips_total)
+        ? globalThis.String(object.hello_round_trips_total)
+        : "0",
+      filesSharedTotal: isSet(object.filesSharedTotal)
+        ? globalThis.String(object.filesSharedTotal)
+        : isSet(object.files_shared_total)
+        ? globalThis.String(object.files_shared_total)
+        : "0",
+      bytesSharedTotal: isSet(object.bytesSharedTotal)
+        ? globalThis.String(object.bytesSharedTotal)
+        : isSet(object.bytes_shared_total)
+        ? globalThis.String(object.bytes_shared_total)
+        : "0",
     };
   },
 
@@ -1987,6 +2139,21 @@ export const ClientStatusResponse: MessageFns<ClientStatusResponse> = {
     if (message.groups?.length) {
       obj.groups = message.groups.map((e) => GroupStatus.toJSON(e));
     }
+    if (message.connectionsAcceptedTotal !== undefined && message.connectionsAcceptedTotal !== "0") {
+      obj.connectionsAcceptedTotal = message.connectionsAcceptedTotal;
+    }
+    if (message.connectionsClosedTotal !== undefined && message.connectionsClosedTotal !== "0") {
+      obj.connectionsClosedTotal = message.connectionsClosedTotal;
+    }
+    if (message.helloRoundTripsTotal !== undefined && message.helloRoundTripsTotal !== "0") {
+      obj.helloRoundTripsTotal = message.helloRoundTripsTotal;
+    }
+    if (message.filesSharedTotal !== undefined && message.filesSharedTotal !== "0") {
+      obj.filesSharedTotal = message.filesSharedTotal;
+    }
+    if (message.bytesSharedTotal !== undefined && message.bytesSharedTotal !== "0") {
+      obj.bytesSharedTotal = message.bytesSharedTotal;
+    }
     return obj;
   },
 
@@ -1998,6 +2165,11 @@ export const ClientStatusResponse: MessageFns<ClientStatusResponse> = {
     message.clientsOnline = object.clientsOnline ?? 0;
     message.groupsOnline = object.groupsOnline ?? 0;
     message.groups = object.groups?.map((e) => GroupStatus.fromPartial(e)) || [];
+    message.connectionsAcceptedTotal = object.connectionsAcceptedTotal ?? "0";
+    message.connectionsClosedTotal = object.connectionsClosedTotal ?? "0";
+    message.helloRoundTripsTotal = object.helloRoundTripsTotal ?? "0";
+    message.filesSharedTotal = object.filesSharedTotal ?? "0";
+    message.bytesSharedTotal = object.bytesSharedTotal ?? "0";
     return message;
   },
 };

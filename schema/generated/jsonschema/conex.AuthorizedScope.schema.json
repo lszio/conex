@@ -2503,10 +2503,30 @@
     "conex.ClientStatusResponse": {
       "additionalProperties": false,
       "properties": {
+        "bytesSharedTotal": {
+          "format": "uint64",
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
         "clientsOnline": {
           "maximum": 4294967295,
           "minimum": 0,
           "type": "integer"
+        },
+        "connectionsAcceptedTotal": {
+          "format": "uint64",
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "connectionsClosedTotal": {
+          "format": "uint64",
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "filesSharedTotal": {
+          "format": "uint64",
+          "pattern": "^[0-9]+$",
+          "type": "string"
         },
         "groups": {
           "items": {
@@ -2518,6 +2538,11 @@
           "maximum": 4294967295,
           "minimum": 0,
           "type": "integer"
+        },
+        "helloRoundTripsTotal": {
+          "format": "uint64",
+          "pattern": "^[0-9]+$",
+          "type": "string"
         }
       },
       "type": "object"
@@ -2529,6 +2554,11 @@
           "format": "uint64",
           "pattern": "^[0-9]+$",
           "type": "string"
+        },
+        "filesShared": {
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
         },
         "groupKey": {
           "type": "string"
@@ -2551,6 +2581,11 @@
         },
         "profile": {
           "$ref": "#/$defs/conex.ClientProfile"
+        },
+        "sharedBytes": {
+          "format": "uint64",
+          "pattern": "^[0-9]+$",
+          "type": "string"
         },
         "tenantId": {
           "type": "string"

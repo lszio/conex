@@ -136,10 +136,10 @@ codebase-memory-mcp 本会话未连接;影响分析以 grep 全量枚举替代(�
   进程的 WSS 链路;servers-view 与 metrics 模块未动。
 - **每链瞬态与审计口径未并入**:`UiLinkRegistry.calls_total`、core audit(按调用)保持原样,
   未与累计计数合并或改写。
-- **broker 字符串化 wire 与 uint32 counter 生成类型的口径不一致(候选刀13)**:broker JSON 面
-  十进制字符串化全部 counter(刻意);生成面 uint64 字段已是 string(无损),uint32 字段是
-  number(fromJSON Number 化容忍,量程内无损,但类型声明与 wire 不符)。正解需动契约面,
-  独立决策;本刀以钉子记录,不掩盖。
+- **broker 字符串化 wire 与 uint32 counter 生成类型的口径不一致(候选刀13)——已由刀13 解决**:
+  见 docs/verification/counter-wire-canon.md;uint32 计数改发 JSON 数字,uint64 保持字符串,
+  proto 补齐刀12 五个累计字段与 ClientSummary.files_shared/shared_bytes 声明。本页记录的
+  `/private/connections` 全字符串形状不变(独立手写契约,p0-wire §1 已注明口径分界)。
 - **重启清零未做浏览器级自动化**:语义由 ConnectionStats 单测 + 代码注释 + 卡片文案钉住;
   浏览器脚本只覆盖运行期 accept/close 动态。
 - **工作台 hub 链路未设置 client profile**:默认 profile(可见、组 "")落在空组,不影响任何
