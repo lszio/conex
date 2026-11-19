@@ -8,6 +8,7 @@ members = [
     "crates/conex-transport-http",
     "crates/conex-host",
     "crates/conex-provider-http-catalog",
+    "crates/conex-assembly",
     "crates/conex-content",
     "xtask",
     "crates/conex-agent",
@@ -33,7 +34,7 @@ conex-transport-http = { path = "crates/conex-transport-http", version = "0.1.0"
 conex-content = { path = "crates/conex-content", version = "0.1.0" }
 conex-provider-http-catalog = { path = "crates/conex-provider-http-catalog", version = "0.1.0" }
 conex-assembly = { path = "crates/conex-assembly", version = "0.1.0" }
-conex-agent = { path = "crates/conex-agent", version = "0.1.0" }
+conex-agent-domain = { path = "crates/conex-agent-domain", version = "0.1.0" }
 conex-host = { path = "crates/conex-host", version = "0.1.0" }
 conex-access = { path = "crates/conex-access", version = "0.1.0" }
 prost = "0.14"
