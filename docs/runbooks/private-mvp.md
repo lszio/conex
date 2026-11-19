@@ -17,7 +17,7 @@
 - hub 不落对话正文（全部私有模块 direct-only），只持有目录/授权/撤权。
 - 节点主动 WSS 出站，无需入站端口；浏览器经 hub 登录、取 grant，然后**直连节点**。直连地址按 nodeId 记忆在工作台"节点地址"输入框：
   - **同机浏览器**（浏览器与节点同一台 Mac）：`http://127.0.0.1:7451`（2026-11-15 起 `direct_listen` 支持多地址：字符串或数组，loopback 与内网网卡同时监听；任一地址 bind 失败节点拒绝启动——bind 不再藏在 task 里静默吞掉）。
-  - **跨机/公网浏览器**（2026-11-12 起支持）：节点 `direct_listen` 数组含内网网卡 `192.168.8.228:7451` + `allow_remote_direct = true`（`node_config.rs` 校验任何非 loopback 地址都必须带此开关；TLS 由家中公网反代在子域上终结——与 hub 的明文监听+Dokploy 反代终结 TLS 同一模式）。家中反代加一条 `conex-node.lszio.space → http://192.168.8.228:7451`（须支持 WebSocket 升级，现有入口已验证支持），工作台"节点地址"填 `https://conex-node.lszio.space` 即可。路由器建议为 Mac 固定 DHCP 保留 `192.168.8.228`，地址一变监听会 fail-fast。**2026-11-15 现状：该子域证书链验证失败（curl: unable to get local issuer certificate，且本机 DNS 经 fake-IP 代理有干扰），须在家庭反代侧复核修复；失败详情可在工作台总览"测试连接"查看。**
+  - **跨机/公网浏览器**（2026-11-12 起支持）：节点 `direct_listen` 数组含内网网卡 `192.168.8.228:7451` + `allow_remote_direct = true`（`node_config.rs` 校验任何非 loopback 地址都必须带此开关；TLS 由家中公网反代在子域上终结——与 hub 的明文监听+Dokploy 反代终结 TLS 同一模式）。家中反代加一条 `conex-node.lszio.space → http://192.168.8.228:7451`（须支持 WebSocket 升级，现有入口已验证支持），工作台"节点地址"填 `https://conex-node.lszio.space` 即可。路由器建议为 Mac 固定 DHCP 保留 `192.168.8.228`，地址一变监听会 fail-fast。**2026-11-20 已落地**：家中反代=labray 的 `dokploy-traefik`，路由/证书在手写动态文件 `/etc/dokploy/traefik/dynamic/conex-node.yml`（`Host(conex-node.lszio.space)` → `http://192.168.8.228:7451`，websecure 挂 `certResolver: letsencrypt`，web 挂 `redirect-to-https`； Traefik file provider watch 该目录即时生效，ACME http-01 经公网 80 自动签发续期）。验证口径：无票据探测 `POST /private/tickets`=403、`GET /wss` 升级（须 `--http1.1`，h2 下升级头本身非法）=401，与 LAN 直连逐码一致、curl 无 `-k` 即成功。注意该文件是手写件，Dokploy 应用部署只写 `app-*.yml` 不会覆盖它。
 
 ## 1. hub（Dokploy）
 
