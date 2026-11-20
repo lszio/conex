@@ -24,16 +24,18 @@ export function saveCsrf(hub: PrivateHubClient): void {
   }
 }
 
-/** 节点直连地址按 nodeId 记忆；hub 不下发表达式地址（P5：已知地址直连）。 */
+/** 节点直连地址按 nodeId 记忆；hub 只转发节点自报的 browserEndpoint（P5
+ * 「已知地址直连」的节点声明形态），手填值仅作覆盖——保存了就用保存的。 */
 export function nodeAddressKey(nodeId: string): string {
   return `conex.node.address.${nodeId}`;
 }
 
-export function loadNodeAddress(nodeId: string): string {
+/** 手填过的地址;未手填返回 null(此时默认跟随节点自报)。 */
+export function loadSavedNodeAddress(nodeId: string): string | null {
   try {
-    return localStorage.getItem(nodeAddressKey(nodeId)) ?? "http://127.0.0.1:7451";
+    return localStorage.getItem(nodeAddressKey(nodeId));
   } catch {
-    return "http://127.0.0.1:7451";
+    return null;
   }
 }
 

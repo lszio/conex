@@ -44,6 +44,8 @@ export interface DirectoryNode {
   nodeId: string;
   nodeEpoch: string;
   registeredAtMs: string;
+  /** 节点自报的浏览器可达直连入口(origin);未配置的节点没有该键。 */
+  browserEndpoint?: string | undefined;
   instances: DirectoryInstance[];
 }
 

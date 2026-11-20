@@ -143,6 +143,9 @@ function GatewayRow({ bench }: { bench: Workbench }) {
 
 export function OverviewView({ bench }: { bench: Workbench }) {
   const agentChannel = bench.channelInfo[CONTRACT_AGENT];
+  // 节点自报的浏览器直连入口;手填地址与它分叉时给一键采用(局部 const 以便
+  // 回调里收窄类型)。
+  const advertised = bench.advertisedAddress;
 
   return (
     <div className="grid gap-4">
@@ -250,6 +253,21 @@ export function OverviewView({ bench }: { bench: Workbench }) {
               {agentChannel.detail}
             </p>
           ) : null}
+          {advertised && bench.address !== advertised ? (
+            <p className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-muted-foreground)]">
+              <span>
+                节点自报直连入口 <code className="font-mono">{advertised}</code>
+                （当前手填的是别的地址）
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => bench.updateAddress(advertised)}
+              >
+                采用自报地址
+              </Button>
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             {CHANNEL_CONTRACTS.map(([contract, label]) => {
               const info = bench.channelInfo[contract];
@@ -266,8 +284,9 @@ export function OverviewView({ bench }: { bench: Workbench }) {
             })}
           </div>
           <p className="text-xs text-[var(--color-muted-foreground)]">
-            地址按节点记忆；同机浏览器用 <code className="font-mono">http://127.0.0.1:7451</code>
-            （节点多地址监听），跨机用家中反代子域。直连不通时浏览器会话与授权不受影响，仅本页数据不可达。
+            地址默认跟随节点自报的直连入口，手填值覆盖自报并按节点记忆；同机浏览器也可用{" "}
+            <code className="font-mono">http://127.0.0.1:7451</code>
+            （节点多地址监听）。直连不通时浏览器会话与授权不受影响，仅本页数据不可达。
           </p>
         </CardContent>
       </Card>

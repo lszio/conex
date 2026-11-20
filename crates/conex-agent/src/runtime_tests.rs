@@ -151,6 +151,24 @@ fn registration_payload_carries_per_endpoint_claims() {
 }
 
 #[test]
+fn inventory_payload_advertises_browser_endpoint_only_when_configured() {
+    // The browser-facing direct entry rides the same inventory announcement
+    // as the instance list; without configuration the key is absent so the
+    // workbench sees "not advertised", never an empty string.
+    let instances = json!([{"id": "inst", "modules": []}]);
+    let advertised =
+        super::inventory_payload(instances.clone(), Some("https://conex-node.lszio.space"));
+    assert_eq!(advertised["instances"], instances);
+    assert_eq!(
+        advertised["browserEndpoint"],
+        "https://conex-node.lszio.space"
+    );
+    let bare = super::inventory_payload(instances.clone(), None);
+    assert_eq!(bare, json!({"instances": instances}));
+    assert!(bare.get("browserEndpoint").is_none());
+}
+
+#[test]
 fn heartbeat_and_empty_endpoints_keep_the_legacy_wire_shape() {
     // Heartbeat: `{"agentId": ...}` exactly as the handwritten json! sent.
     let heartbeat = serde_json::to_value(&conex_proto::AgentHeartbeatRequest {

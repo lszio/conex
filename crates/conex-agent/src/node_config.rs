@@ -154,6 +154,16 @@ pub struct NodePrivateConfig {
     /// Explicit acknowledgement that the direct entry may leave this machine.
     #[serde(default)]
     pub allow_remote_direct: bool,
+    /// Browser-reachable origin of this node's direct entry (e.g.
+    /// `https://conex-node.lszio.space`), TLS terminated by the reverse
+    /// proxy in front of a non-loopback `direct_listen`. Optional: when set
+    /// it rides the inventory announcement so the workbench can default its
+    /// address field instead of asking the user to retype what the node
+    /// already knows. The node never advertises an entry it did not
+    /// configure; loopback-only deployments simply leave this unset. Same
+    /// shape rules as `approved_web_origins`.
+    #[serde(default)]
+    pub browser_endpoint: Option<String>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -289,6 +299,13 @@ impl NodeConfig {
                         "approved_web_origins entry {origin} must be a bare http:// or https:// origin"
                     ));
                 }
+            }
+            if let Some(endpoint) = &private.browser_endpoint
+                && !is_valid_origin(endpoint)
+            {
+                return Err(format!(
+                    "browser_endpoint {endpoint} must be a bare http:// or https:// origin"
+                ));
             }
         }
         if let Some(codex) = &config.codex {
@@ -545,6 +562,53 @@ allow_remote_direct = false
         .err()
         .expect("non-loopback entry without the ack is rejected");
         assert!(error.contains("allow_remote_direct"), "{error}");
+    }
+
+    #[test]
+    fn browser_endpoint_accepts_bare_origin_and_parses() {
+        let config = load_with_private(
+            r#"[private]
+hub_issuer = "conex://hub.test"
+tenant = "private"
+direct_listen = ["127.0.0.1:7451", "192.168.8.228:7451"]
+approved_public_keys = { test = "1111111111111111111111111111111111111111111111111111111111111111" }
+approved_web_origins = []
+allow_remote_direct = true
+browser_endpoint = "https://conex-node.lszio.space"
+"#,
+        )
+        .expect("browser-endpoint advertisement parses");
+        assert_eq!(
+            config.private.unwrap().browser_endpoint.as_deref(),
+            Some("https://conex-node.lszio.space")
+        );
+    }
+
+    #[test]
+    fn browser_endpoint_rejects_paths_userinfo_and_schemes() {
+        for bad in [
+            "https://conex-node.lszio.space/wss",
+            "https://alice@conex-node.lszio.space",
+            "ftp://conex-node.lszio.space",
+            "https://conex-node.lszio.space?q=1",
+            "conex-node.lszio.space",
+            "",
+        ] {
+            let error = load_with_private(&format!(
+                r#"[private]
+hub_issuer = "conex://hub.test"
+tenant = "private"
+direct_listen = ["127.0.0.1:7451"]
+approved_public_keys = {{ test = "1111111111111111111111111111111111111111111111111111111111111111" }}
+approved_web_origins = []
+allow_remote_direct = false
+browser_endpoint = "{bad}"
+"#,
+            ))
+            .err()
+            .unwrap_or_else(|| panic!("browser_endpoint {bad:?} must be rejected"));
+            assert!(error.contains("browser_endpoint"), "{error}");
+        }
     }
 
     #[test]

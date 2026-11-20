@@ -4,7 +4,9 @@
 // 拓扑事实（P5/P7 契约）：
 // - 私有模块全部 direct-only：对话正文不过 hub；浏览器对每个模块持有独立
 //   grant（scope 绑定单模块代际）→ 单次票据 → 单条 WSS。
-// - hub 不下发节点地址：地址由用户按 nodeId 配置（已知地址直连）。
+// - 节点地址由节点自报（browserEndpoint 随 inventory 上报、hub 目录转发），
+//   工作台无手填值时默认跟随自报；手填值仅作覆盖（已知地址直连——由节点
+//   声明，而不是用户转述）。
 // - 节点重启 = 新 epoch，旧 grant 全部失效：通道自动重建（重新取 grant），
 //   目录 ≤10 秒内带来新代际；grantProvider 永远读最新目录。
 // - 直连入口没有服务端推送：事件流用有界轮询驱动（每 800ms 强迫一次
@@ -28,7 +30,7 @@ import {
   type GrantScopeBody,
   type PrivateHubClient,
 } from "@conex/sdk";
-import { loadNodeAddress, restoreCsrf, saveNodeAddress } from "@/domain/session";
+import { loadSavedNodeAddress, restoreCsrf, saveNodeAddress } from "@/domain/session";
 
 export const CONTRACT_AGENT = "conex.agent";
 export const CONTRACT_METRICS = "conex.metrics";
@@ -206,10 +208,17 @@ export function useWorkbench(hub: PrivateHubClient) {
     };
   }, [hub]);
 
-  // --- 节点地址记忆 ------------------------------------------------------
+  // --- 节点地址：自报优先，手填仅覆盖 -----------------------------------
+  // browserEndpoint 是节点配置的浏览器可达入口（https 反代或 LAN 明文），
+  // 随 inventory 5 秒循环上报。无手填值时默认跟随自报——节点改配置，标签页
+  // 下次目录刷新自动跟上；手填过的值永远赢（用户显式输入的假设不被静默
+  // 推翻）。自报值透出给视图：手填与自报分叉时提供一键采用。
+  const advertisedAddress = node?.browserEndpoint ?? null;
   useEffect(() => {
-    if (nodeId) setAddress(loadNodeAddress(nodeId));
-  }, [nodeId]);
+    if (!nodeId) return;
+    const saved = loadSavedNodeAddress(nodeId);
+    setAddress(saved ?? advertisedAddress ?? "http://127.0.0.1:7451");
+  }, [nodeId, advertisedAddress]);
 
   const updateAddress = useCallback(
     (next: string) => {
@@ -646,6 +655,7 @@ export function useWorkbench(hub: PrivateHubClient) {
     node,
     nodeId,
     address,
+    advertisedAddress,
     updateAddress,
     channelInfo,
     gateway,

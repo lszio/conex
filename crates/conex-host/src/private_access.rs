@@ -140,12 +140,15 @@ impl PrivateAccess {
 
     /// P7 私有目录：已注册节点及其自报清单的只读快照。调用方必须是已认证的
     /// 私有会话；这里不做第二层过滤（MVP 单用户，全部私有会话同属 owner）。
+    /// 节点自报的 `browserEndpoint`（浏览器可达直连入口，P5「已知地址直连」
+    /// 的节点声明形态）原样转发：hub 只搬运节点声明过的入口，从不发明地址。
+    /// 未自报的节点没有该键——工作台回落到手填/loopback 默认值。
     pub fn directory(&self) -> Value {
         let nodes = self.nodes.lock().expect("node registry poisoned");
         let items: Vec<Value> = nodes
             .iter()
             .map(|(principal, identity)| {
-                json!({
+                let mut row = json!({
                     "principal": principal,
                     "nodeId": identity.node_id,
                     "nodeEpoch": identity.node_epoch,
@@ -154,7 +157,16 @@ impl PrivateAccess {
                         .and_then(|inventory| inventory.get("instances"))
                         .cloned()
                         .unwrap_or_else(|| json!([])),
-                })
+                });
+                if let Some(endpoint) = identity
+                    .inventory
+                    .as_ref()
+                    .and_then(|inventory| inventory.get("browserEndpoint"))
+                    .and_then(|value| value.as_str())
+                {
+                    row["browserEndpoint"] = json!(endpoint);
+                }
+                row
             })
             .collect();
         json!({ "nodes": items })
@@ -960,7 +972,30 @@ mod tests {
             json!("inst"),
             "the inventory reaches the directory verbatim"
         );
-        // Re-registration replaces the inventory instead of accumulating.
+        // A node that advertises its browser-facing direct entry gets it
+        // forwarded verbatim (hub never invents addresses).
+        access
+            .register_node_identity(
+                "node-a",
+                "01ARZ3NDEKTSV4RRFFQ69G5FAX",
+                "01ARZ3NDEKTSV4RRFFQ69G5FBX",
+                1_500,
+                Some(json!({
+                    "instances": [{"id": "inst", "modules": []}],
+                    "browserEndpoint": "https://conex-node.lszio.space",
+                })),
+            )
+            .expect("re-register with advertisement");
+        let nodes = access.directory()["nodes"]
+            .as_array()
+            .expect("nodes")
+            .clone();
+        assert_eq!(
+            nodes[0]["browserEndpoint"],
+            json!("https://conex-node.lszio.space")
+        );
+        // Re-registration replaces the inventory instead of accumulating;
+        // an inventory without the advertisement drops the key entirely.
         access
             .register_node_identity(
                 "node-a",
@@ -976,6 +1011,10 @@ mod tests {
             .clone();
         assert_eq!(nodes[0]["instances"].as_array().map(Vec::len), Some(0));
         assert_eq!(nodes[0]["registeredAtMs"], json!("2000"));
+        assert!(
+            nodes[0].get("browserEndpoint").is_none(),
+            "an unadvertised node must not carry the key"
+        );
     }
 
     #[test]

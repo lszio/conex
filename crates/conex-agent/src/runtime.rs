@@ -837,11 +837,13 @@ pub(crate) fn node_link_hook(
     let _ = direct_verifier(private, node_id).ok()?;
     let node_id = node_id.to_string();
     let epoch = node_epoch.to_string();
+    let browser_endpoint = private.browser_endpoint.clone();
     Some(std::sync::Arc::new(move |client: conex_sdk::Client| {
         let store = store.clone();
         let node_id = node_id.clone();
         let epoch = epoch.clone();
         let inventory = inventory.clone();
+        let browser_endpoint = browser_endpoint.clone();
         Box::pin(async move {
             eprintln!("publication link up: registering node identity");
             // A hub that is still warming up (store open, private entry
@@ -880,8 +882,15 @@ pub(crate) fn node_link_hook(
                         return;
                     }
                 }
-                announced =
-                    announce_inventory(&client, &inventory, &node_id, &epoch, announced).await;
+                announced = announce_inventory(
+                    &client,
+                    &inventory,
+                    &node_id,
+                    &epoch,
+                    browser_endpoint.as_deref(),
+                    announced,
+                )
+                .await;
                 tokio::select! {
                     _ = client.wait_closed() => return,
                     _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
@@ -892,12 +901,15 @@ pub(crate) fn node_link_hook(
 }
 
 /// 读取运行时快照并只把实例清单（实例 id、appId、state、模块名/代际/契约/
-/// 方法）发给 hub；序列化后与上次相同则跳过。失败不打断撤销同步主循环。
+/// 方法）发给 hub；配置了 browser_endpoint 时一并自报浏览器直连入口（工作台
+/// 地址默认来源，P5「已知地址直连」由节点声明代替用户转述）。序列化后与上次
+/// 相同则跳过。失败不打断撤销同步主循环。
 async fn announce_inventory(
     client: &conex_sdk::Client,
     slot: &Arc<std::sync::Mutex<Option<crate::node::NodeHandle>>>,
     node_id: &str,
     epoch: &str,
+    browser_endpoint: Option<&str>,
     previous: String,
 ) -> String {
     let Some(handle) = slot.lock().expect("inventory slot poisoned").clone() else {
@@ -906,9 +918,13 @@ async fn announce_inventory(
     let Ok(snapshot) = handle.snapshot().await else {
         return previous;
     };
-    let inventory = serde_json::json!({
-        "instances": snapshot.get("instances").cloned().unwrap_or(serde_json::json!([])),
-    });
+    let inventory = inventory_payload(
+        snapshot
+            .get("instances")
+            .cloned()
+            .unwrap_or(serde_json::json!([])),
+        browser_endpoint,
+    );
     let serialized = inventory.to_string();
     if serialized == previous {
         return previous;
@@ -922,6 +938,18 @@ async fn announce_inventory(
             eprintln!("access inventory announce failed: {error}");
             previous
         }
+    }
+}
+
+/// Inventory wire shape: instance list verbatim, plus the optional
+/// browser-facing direct entry. `None` omits the key entirely so hubs and
+/// workbenches see "not advertised", never an empty string.
+fn inventory_payload(instances: serde_json::Value, browser_endpoint: Option<&str>) -> Value {
+    match browser_endpoint {
+        Some(endpoint) => {
+            serde_json::json!({"instances": instances, "browserEndpoint": endpoint})
+        }
+        None => serde_json::json!({"instances": instances}),
     }
 }
 
