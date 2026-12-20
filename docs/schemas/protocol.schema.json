@@ -1,0 +1,1112 @@
+{
+  "AgentEvent": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "definitions": {
+      "AgentEventKind": {
+        "oneOf": [
+          {
+            "properties": {
+              "event": {
+                "enum": [
+                  "started"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "event"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "event": {
+                "enum": [
+                  "text_delta"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "event",
+              "text"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "event": {
+                "enum": [
+                  "interaction_requested"
+                ],
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "event",
+              "prompt",
+              "request_id"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "approved": {
+                "type": "boolean"
+              },
+              "event": {
+                "enum": [
+                  "interaction_resolved"
+                ],
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "approved",
+              "event",
+              "request_id"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "event": {
+                "enum": [
+                  "finished"
+                ],
+                "type": "string"
+              },
+              "state": {
+                "$ref": "#/definitions/ExecutionState"
+              }
+            },
+            "required": [
+              "event",
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ExecutionState": {
+        "enum": [
+          "running",
+          "waiting_interaction",
+          "completed",
+          "cancelled",
+          "failed",
+          "unknown"
+        ],
+        "type": "string"
+      }
+    },
+    "properties": {
+      "conversation_id": {
+        "type": "string"
+      },
+      "execution_id": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/definitions/AgentEventKind"
+      }
+    },
+    "required": [
+      "conversation_id",
+      "execution_id",
+      "kind"
+    ],
+    "title": "AgentEvent",
+    "type": "object"
+  },
+  "CapabilityDescriptor": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "definitions": {
+      "CapabilityKind": {
+        "description": "The three orthogonal interaction primitives supported by Conex.",
+        "enum": [
+          "call",
+          "stream",
+          "watch"
+        ],
+        "type": "string"
+      },
+      "ExportPolicy": {
+        "description": "Export visibility policy enforced at both node and hub boundaries.",
+        "oneOf": [
+          {
+            "description": "May only be invoked directly on the node; hub relay is forbidden.",
+            "enum": [
+              "direct-only"
+            ],
+            "type": "string"
+          },
+          {
+            "description": "May be relayed through an authorized hub or invoked directly.",
+            "enum": [
+              "relay-allowed"
+            ],
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "description": "Machine-readable descriptor advertised by a node for each mounted capability.",
+    "properties": {
+      "description": {
+        "type": "string"
+      },
+      "export": {
+        "$ref": "#/definitions/ExportPolicy"
+      },
+      "input_schema": {
+        "description": "JSON Schema for the capability input (generated via `schemars`)."
+      },
+      "kind": {
+        "$ref": "#/definitions/CapabilityKind"
+      },
+      "name": {
+        "description": "Canonical capability name, e.g. `llm/chat`, `metrics/snapshot`, `agent/run`.",
+        "type": "string"
+      },
+      "output_schema": {
+        "description": "JSON Schema for the capability output or chunk."
+      },
+      "sensitive": {
+        "default": false,
+        "description": "Whether input/output may contain sensitive user content (never logged or persisted by hub).",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "description",
+      "export",
+      "kind",
+      "name"
+    ],
+    "title": "CapabilityDescriptor",
+    "type": "object"
+  },
+  "ChatChunk": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "definitions": {
+      "ChatUsage": {
+        "properties": {
+          "completion_tokens": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "prompt_tokens": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "total_tokens": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "completion_tokens",
+          "prompt_tokens",
+          "total_tokens"
+        ],
+        "type": "object"
+      }
+    },
+    "properties": {
+      "delta": {
+        "type": "string"
+      },
+      "finish_reason": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "id": {
+        "type": "string"
+      },
+      "model": {
+        "type": "string"
+      },
+      "usage": {
+        "anyOf": [
+          {
+            "$ref": "#/definitions/ChatUsage"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "delta",
+      "id",
+      "model"
+    ],
+    "title": "ChatChunk",
+    "type": "object"
+  },
+  "ChatRequest": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "definitions": {
+      "ChatMessage": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "role"
+        ],
+        "type": "object"
+      }
+    },
+    "properties": {
+      "max_tokens": {
+        "format": "uint32",
+        "minimum": 0.0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "messages": {
+        "items": {
+          "$ref": "#/definitions/ChatMessage"
+        },
+        "type": "array"
+      },
+      "model": {
+        "type": "string"
+      },
+      "stream": {
+        "default": false,
+        "type": "boolean"
+      },
+      "temperature": {
+        "format": "float",
+        "type": [
+          "number",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "messages",
+      "model"
+    ],
+    "title": "ChatRequest",
+    "type": "object"
+  },
+  "ConexError": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "definitions": {
+      "ErrorCode": {
+        "description": "Honest failure taxonomy for distributed capability execution.\n\nTransport loss after crossing the send boundary MUST surface as `OutcomeUnknown` rather than silently retrying side-effecting calls.",
+        "enum": [
+          "unauthorized",
+          "forbidden",
+          "not_found",
+          "invalid_input",
+          "busy",
+          "stale",
+          "resync_required",
+          "outcome_unknown",
+          "unavailable",
+          "timeout",
+          "cancelled",
+          "internal"
+        ],
+        "type": "string"
+      }
+    },
+    "properties": {
+      "code": {
+        "$ref": "#/definitions/ErrorCode"
+      },
+      "message": {
+        "type": "string"
+      },
+      "retryable": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "code",
+      "message"
+    ],
+    "title": "ConexError",
+    "type": "object"
+  },
+  "Frame": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "definitions": {
+      "CapabilityDescriptor": {
+        "description": "Machine-readable descriptor advertised by a node for each mounted capability.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "export": {
+            "$ref": "#/definitions/ExportPolicy"
+          },
+          "input_schema": {
+            "description": "JSON Schema for the capability input (generated via `schemars`)."
+          },
+          "kind": {
+            "$ref": "#/definitions/CapabilityKind"
+          },
+          "name": {
+            "description": "Canonical capability name, e.g. `llm/chat`, `metrics/snapshot`, `agent/run`.",
+            "type": "string"
+          },
+          "output_schema": {
+            "description": "JSON Schema for the capability output or chunk."
+          },
+          "sensitive": {
+            "default": false,
+            "description": "Whether input/output may contain sensitive user content (never logged or persisted by hub).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "description",
+          "export",
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "CapabilityKind": {
+        "description": "The three orthogonal interaction primitives supported by Conex.",
+        "enum": [
+          "call",
+          "stream",
+          "watch"
+        ],
+        "type": "string"
+      },
+      "ConexError": {
+        "properties": {
+          "code": {
+            "$ref": "#/definitions/ErrorCode"
+          },
+          "message": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ErrorCode": {
+        "description": "Honest failure taxonomy for distributed capability execution.\n\nTransport loss after crossing the send boundary MUST surface as `OutcomeUnknown` rather than silently retrying side-effecting calls.",
+        "enum": [
+          "unauthorized",
+          "forbidden",
+          "not_found",
+          "invalid_input",
+          "busy",
+          "stale",
+          "resync_required",
+          "outcome_unknown",
+          "unavailable",
+          "timeout",
+          "cancelled",
+          "internal"
+        ],
+        "type": "string"
+      },
+      "ExportPolicy": {
+        "description": "Export visibility policy enforced at both node and hub boundaries.",
+        "oneOf": [
+          {
+            "description": "May only be invoked directly on the node; hub relay is forbidden.",
+            "enum": [
+              "direct-only"
+            ],
+            "type": "string"
+          },
+          {
+            "description": "May be relayed through an authorized hub or invoked directly.",
+            "enum": [
+              "relay-allowed"
+            ],
+            "type": "string"
+          }
+        ]
+      },
+      "NodeDescriptor": {
+        "description": "Live presence and capability inventory announced by an autonomous node.",
+        "properties": {
+          "capabilities": {
+            "items": {
+              "$ref": "#/definitions/CapabilityDescriptor"
+            },
+            "type": "array"
+          },
+          "direct_endpoint": {
+            "description": "Optional self-advertised direct origin (e.g. `https://home-node.lan:8443`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "generation": {
+            "description": "Monotonic generation incremented on every process start or reconnect.",
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "node_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "capabilities",
+          "display_name",
+          "generation",
+          "node_id"
+        ],
+        "type": "object"
+      }
+    },
+    "description": "Multiplexed wire frame exchanged over WebSocket between Hub, Nodes, and Clients.",
+    "oneOf": [
+      {
+        "description": "Node -> Hub initial registration handshake.",
+        "properties": {
+          "node": {
+            "$ref": "#/definitions/NodeDescriptor"
+          },
+          "token": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "hello"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "token",
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Hub -> Node handshake acknowledgement.",
+        "properties": {
+          "accepted_generation": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "hub_id": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "hello_ack"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "accepted_generation",
+          "hub_id",
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Node -> Hub periodic or on-change inventory update.",
+        "properties": {
+          "node": {
+            "$ref": "#/definitions/NodeDescriptor"
+          },
+          "type": {
+            "enum": [
+              "presence"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "node",
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Invoke a `Call` or `Stream` capability on a target node.",
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "capability": {
+            "type": "string"
+          },
+          "generation": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "idempotency_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "input": true,
+          "timeout_ms": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "type": {
+            "enum": [
+              "call"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "call_id",
+          "capability",
+          "input",
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Single response for a `Call`, or terminal payload for a `Stream`.",
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "output": true,
+          "type": {
+            "enum": [
+              "call_result"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "call_id",
+          "output",
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Incremental chunk emitted by a `Stream` capability.",
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "chunk": true,
+          "seq": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "stream_chunk"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "call_id",
+          "chunk",
+          "seq",
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Normal completion of a `Stream` capability.",
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "summary": true,
+          "type": {
+            "enum": [
+              "stream_end"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "call_id",
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Cooperative cancellation for an in-flight `Call`, `Stream`, or `Watch`.",
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "generation": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "type": {
+            "enum": [
+              "cancel"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "call_id",
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Subscribe to a `Watch` capability (snapshot + cursor-based deltas).",
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "capability": {
+            "type": "string"
+          },
+          "cursor": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "input": true,
+          "type": {
+            "enum": [
+              "watch"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "call_id",
+          "capability",
+          "input",
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Authoritative snapshot establishing the baseline cursor for a `Watch`.",
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "cursor": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "snapshot": true,
+          "type": {
+            "enum": [
+              "watch_snapshot"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "call_id",
+          "cursor",
+          "snapshot",
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Incremental delta strictly ordered after `WatchSnapshot`.",
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "cursor": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "delta": true,
+          "type": {
+            "enum": [
+              "watch_delta"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "call_id",
+          "cursor",
+          "delta",
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "description": "Terminal error for any `call_id`.",
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "error": {
+            "$ref": "#/definitions/ConexError"
+          },
+          "type": {
+            "enum": [
+              "error"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "call_id",
+          "error",
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "ts_ms": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "ping"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts_ms",
+          "type"
+        ],
+        "type": "object"
+      },
+      {
+        "properties": {
+          "ts_ms": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "pong"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "ts_ms",
+          "type"
+        ],
+        "type": "object"
+      }
+    ],
+    "title": "Frame"
+  },
+  "NodeDescriptor": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "definitions": {
+      "CapabilityDescriptor": {
+        "description": "Machine-readable descriptor advertised by a node for each mounted capability.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "export": {
+            "$ref": "#/definitions/ExportPolicy"
+          },
+          "input_schema": {
+            "description": "JSON Schema for the capability input (generated via `schemars`)."
+          },
+          "kind": {
+            "$ref": "#/definitions/CapabilityKind"
+          },
+          "name": {
+            "description": "Canonical capability name, e.g. `llm/chat`, `metrics/snapshot`, `agent/run`.",
+            "type": "string"
+          },
+          "output_schema": {
+            "description": "JSON Schema for the capability output or chunk."
+          },
+          "sensitive": {
+            "default": false,
+            "description": "Whether input/output may contain sensitive user content (never logged or persisted by hub).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "description",
+          "export",
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "CapabilityKind": {
+        "description": "The three orthogonal interaction primitives supported by Conex.",
+        "enum": [
+          "call",
+          "stream",
+          "watch"
+        ],
+        "type": "string"
+      },
+      "ExportPolicy": {
+        "description": "Export visibility policy enforced at both node and hub boundaries.",
+        "oneOf": [
+          {
+            "description": "May only be invoked directly on the node; hub relay is forbidden.",
+            "enum": [
+              "direct-only"
+            ],
+            "type": "string"
+          },
+          {
+            "description": "May be relayed through an authorized hub or invoked directly.",
+            "enum": [
+              "relay-allowed"
+            ],
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "description": "Live presence and capability inventory announced by an autonomous node.",
+    "properties": {
+      "capabilities": {
+        "items": {
+          "$ref": "#/definitions/CapabilityDescriptor"
+        },
+        "type": "array"
+      },
+      "direct_endpoint": {
+        "description": "Optional self-advertised direct origin (e.g. `https://home-node.lan:8443`).",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "display_name": {
+        "type": "string"
+      },
+      "generation": {
+        "description": "Monotonic generation incremented on every process start or reconnect.",
+        "format": "uint64",
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "node_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "capabilities",
+      "display_name",
+      "generation",
+      "node_id"
+    ],
+    "title": "NodeDescriptor",
+    "type": "object"
+  },
+  "RelationGraph": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "definitions": {
+      "EntityEdge": {
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "relation": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/definitions/RelationSource"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "relation",
+          "source",
+          "to"
+        ],
+        "type": "object"
+      },
+      "EntityNode": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tags": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "status"
+        ],
+        "type": "object"
+      },
+      "RelationSource": {
+        "enum": [
+          "backend",
+          "config",
+          "user_annotation"
+        ],
+        "type": "string"
+      }
+    },
+    "properties": {
+      "edges": {
+        "items": {
+          "$ref": "#/definitions/EntityEdge"
+        },
+        "type": "array"
+      },
+      "nodes": {
+        "items": {
+          "$ref": "#/definitions/EntityNode"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "edges",
+      "nodes"
+    ],
+    "title": "RelationGraph",
+    "type": "object"
+  },
+  "SystemMetrics": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "properties": {
+      "cpu_cores": {
+        "format": "uint32",
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "hostname": {
+        "type": "string"
+      },
+      "load_avg_1m": {
+        "format": "double",
+        "type": "number"
+      },
+      "mem_available_bytes": {
+        "format": "uint64",
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "mem_total_bytes": {
+        "format": "uint64",
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "sampled_at_ms": {
+        "format": "uint64",
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "uptime_secs": {
+        "format": "uint64",
+        "minimum": 0.0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "cpu_cores",
+      "hostname",
+      "load_avg_1m",
+      "mem_available_bytes",
+      "mem_total_bytes",
+      "sampled_at_ms",
+      "uptime_secs"
+    ],
+    "title": "SystemMetrics",
+    "type": "object"
+  }
+}

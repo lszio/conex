@@ -1,0 +1,12 @@
+[package]
+name = "conex-module-template"
+edition = "2024"
+version = "0.1.0"
+license = "MIT"
+
+[dependencies]
+async-trait = "0.1"
+conex-proto = { path = "../../crates/conex-proto" }
+conex-runtime = { path = "../../crates/conex-runtime" }
+schemars = "0.8"
+serde = { version = "1", features = ["derive"] }

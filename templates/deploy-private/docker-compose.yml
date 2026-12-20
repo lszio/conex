@@ -1,0 +1,14 @@
+services:
+  conex-hub:
+    image: ghcr.io/lszio/conex-hub:latest
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      - RUST_LOG=info
+    volumes:
+      - ./hub.toml:/etc/conex/hub.toml:ro
+      - conex-hub-data:/var/lib/conex
+
+volumes:
+  conex-hub-data:

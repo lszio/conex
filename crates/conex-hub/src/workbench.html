@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Conex Workbench</title>
+  <style>
+    :root {
+      --bg: #0b0e14; --panel: #121722; --border: #232b3a; --text: #e6edf3;
+      --muted: #8b949e; --accent: #58a6ff; --ok: #3fb950; --warn: #d29922; --err: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    header h1 { margin: 0; font-size: 16px; letter-spacing: 0.4px; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--border); color: var(--muted); }
+    .pill.ok { color: var(--ok); border-color: rgba(63,185,80,.4); }
+    .pill.direct { color: var(--warn); border-color: rgba(210,153,34,.4); }
+    .pill.relay { color: var(--accent); border-color: rgba(88,166,255,.4); }
+    main { max-width: 1120px; margin: 24px auto; padding: 0 20px; display: grid; gap: 18px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
+    .card h2 { margin: 0 0 12px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+    .node { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+    .node-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .caps { display: flex; flex-wrap: wrap; gap: 6px; }
+    input, textarea, button { background: #0d1117; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font: inherit; }
+    button { cursor: pointer; background: #1f6feb; border-color: #1f6feb; font-weight: 500; }
+    button.secondary { background: transparent; border-color: var(--border); color: var(--text); }
+    pre { background: #0d1117; border: 1px solid var(--border); border-radius: 6px; padding: 12px; overflow: auto; font-size: 12px; margin: 8px 0 0; max-height: 260px; white-space: pre-wrap; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="row">
+      <h1>conex</h1>
+      <span id="hub-status" class="pill">connecting...</span>
+    </div>
+    <button class="secondary" onclick="refreshAll()">Refresh</button>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Nodes &amp; Capabilities</h2>
+      <div id="nodes">Loading directory...</div>
+    </section>
+
+    <div class="grid-2">
+      <section class="card">
+        <h2>LLM Relay Playground (True SSE)</h2>
+        <div class="row" style="margin-bottom:8px;">
+          <input id="api-key" value="demo-api-key" placeholder="Bearer API Key" style="flex:1;" />
+          <input id="model-id" value="demo-model" placeholder="Model ID" style="flex:1;" />
+        </div>
+        <div class="row">
+          <input id="prompt" value="Explain Conex in one sentence" style="flex:1;" />
+          <button onclick="runChat()">Stream</button>
+        </div>
+        <pre id="chat-out">Ready.</pre>
+      </section>
+
+      <section class="card">
+        <h2>MCP Tools &amp; LLM Usage</h2>
+        <div class="row" style="margin-bottom:8px;">
+          <button class="secondary" onclick="loadMcp()">Probe /mcp tools/list</button>
+          <button class="secondary" onclick="loadUsage()">Load /api/usage</button>
+        </div>
+        <pre id="tools-out">Click a probe above.</pre>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    async function refreshAll() {
+      const h = await fetch('/health').then(r => r.json());
+      const badge = document.getElementById('hub-status');
+      badge.textContent = `${h.hub_id} · ${h.nodes_online} node(s) online`;
+      badge.className = 'pill ok';
+
+      const nodes = await fetch('/api/directory').then(r => r.json());
+      const container = document.getElementById('nodes');
+      if (!nodes.length) {
+        container.textContent = 'No autonomous nodes connected.';
+        return;
+      }
+      container.innerHTML = nodes.map(n => `
+        <div class="node">
+          <div class="node-head">
+            <div><strong>${n.display_name}</strong> <span class="pill">${n.node_id} · gen ${n.generation}</span></div>
+            <div class="row">
+              ${n.direct_endpoint ? `<span class="pill">${n.direct_endpoint}</span>` : ''}
+              <button class="secondary" onclick="probeMetrics('${n.node_id}')">Metrics</button>
+            </div>
+          </div>
+          <div class="caps">
+            ${n.capabilities.map(c => `<span class="pill ${c.export === 'direct-only' ? 'direct' : 'relay'}">${c.name} (${c.kind} · ${c.export})</span>`).join('')}
+          </div>
+          <pre id="metrics-${n.node_id}" style="display:none;"></pre>
+        </div>
+      `).join('');
+    }
+
+    async function probeMetrics(nodeId) {
+      const el = document.getElementById(`metrics-${nodeId}`);
+      el.style.display = 'block';
+      el.textContent = 'Querying metrics/snapshot...';
+      const resp = await fetch(`/api/nodes/${nodeId}/call/metrics/snapshot`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'
+      });
+      el.textContent = JSON.stringify(await resp.json(), null, 2);
+    }
+
+    async function runChat() {
+      const out = document.getElementById('chat-out');
+      out.textContent = '';
+      const resp = await fetch('/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + document.getElementById('api-key').value
+        },
+        body: JSON.stringify({
+          model: document.getElementById('model-id').value,
+          stream: true,
+          messages: [{ role: 'user', content: document.getElementById('prompt').value }]
+        })
+      });
+      if (!resp.ok) {
+        out.textContent = `HTTP ${resp.status}: ` + await resp.text();
+        return;
+      }
+      const reader = resp.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        for (const line of buf.split('\n')) {
+          if (line.startsWith('data: ')) {
+            const payload = line.slice(6).trim();
+            if (payload === '[DONE]') continue;
+            try {
+              const obj = JSON.parse(payload);
+              const delta = obj.choices?.[0]?.delta?.content;
+              if (delta) out.textContent += delta;
+            } catch {}
+          }
+        }
+        buf = buf.slice(buf.lastIndexOf('\n') + 1);
+      }
+    }
+
+    async function loadMcp() {
+      const resp = await fetch('/mcp', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+      }).then(r => r.json());
+      document.getElementById('tools-out').textContent = JSON.stringify(resp, null, 2);
+    }
+
+    async function loadUsage() {
+      const resp = await fetch('/api/usage').then(r => r.json());
+      document.getElementById('tools-out').textContent = JSON.stringify(resp, null, 2);
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>
