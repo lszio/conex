@@ -1,0 +1,13 @@
+[package]
+name = "example-minimal-module"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+conex-node.workspace = true
+conex-proto.workspace = true
+conex-runtime.workspace = true
+schemars.workspace = true
+serde.workspace = true
+tokio.workspace = true

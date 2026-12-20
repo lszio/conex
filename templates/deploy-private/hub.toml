@@ -1,0 +1,6 @@
+hub_id = "my-private-hub"
+listen_addr = "0.0.0.0:8787"
+node_tokens = ["replace-with-strong-node-token"]
+api_keys = ["replace-with-strong-api-key"]
+grant_secret = "replace-with-random-grant-secret"
+db_path = "/var/lib/conex/hub.db"

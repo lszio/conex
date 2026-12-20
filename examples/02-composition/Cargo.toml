@@ -1,0 +1,15 @@
+[package]
+name = "example-composition"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+conex-domains.workspace = true
+conex-node.workspace = true
+conex-proto.workspace = true
+conex-runtime.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
