@@ -10,9 +10,22 @@ pub enum StreamItem {
     Error(ConexError),
 }
 
+pub enum WatchItem {
+    Snapshot {
+        cursor: u64,
+        snapshot: serde_json::Value,
+    },
+    Delta {
+        cursor: u64,
+        delta: serde_json::Value,
+    },
+    Error(ConexError),
+}
+
 enum PendingCall {
     Unary(oneshot::Sender<Result<serde_json::Value, ConexError>>),
     Stream(mpsc::Sender<StreamItem>),
+    Watch(mpsc::Sender<WatchItem>),
 }
 
 pub struct ConnectedNode {
@@ -95,6 +108,9 @@ impl NodeRegistry {
                     }
                     PendingCall::Stream(tx) => {
                         let _ = tx.send(StreamItem::Error(err)).await;
+                    }
+                    PendingCall::Watch(tx) => {
+                        let _ = tx.send(WatchItem::Error(err)).await;
                     }
                 }
             }
@@ -233,6 +249,44 @@ impl NodeRegistry {
         Ok((call_id, rx, node.outbound_tx.clone()))
     }
 
+    /// Subscribe to a `Watch` capability (snapshot + cursor-ordered deltas).
+    pub async fn watch(
+        &self,
+        node_id: &str,
+        capability: &str,
+        cursor: Option<u64>,
+        input: serde_json::Value,
+    ) -> Result<(String, mpsc::Receiver<WatchItem>, mpsc::Sender<Frame>), ConexError> {
+        let node = self
+            .nodes
+            .read()
+            .await
+            .get(node_id)
+            .cloned()
+            .ok_or_else(|| ConexError::unavailable(format!("node '{node_id}' is offline")))?;
+
+        let call_id = ulid::Ulid::new().to_string();
+        let (tx, rx) = mpsc::channel(64);
+        node.pending
+            .write()
+            .await
+            .insert(call_id.clone(), PendingCall::Watch(tx));
+
+        let frame = Frame::Watch {
+            call_id: call_id.clone(),
+            capability: capability.to_string(),
+            cursor,
+            input,
+        };
+
+        if node.outbound_tx.send(frame).await.is_err() {
+            node.pending.write().await.remove(&call_id);
+            return Err(ConexError::unavailable("node outbound channel closed"));
+        }
+
+        Ok((call_id, rx, node.outbound_tx.clone()))
+    }
+
     pub async fn handle_node_frame(&self, node: &ConnectedNode, frame: Frame) {
         match frame {
             Frame::Presence { node: desc } => {
@@ -269,6 +323,59 @@ impl NodeRegistry {
                     let _ = tx.send(StreamItem::End(summary)).await;
                 }
             }
+            Frame::WatchSnapshot {
+                call_id,
+                cursor,
+                snapshot,
+            } => {
+                let sender = {
+                    let guard = node.pending.read().await;
+                    match guard.get(&call_id) {
+                        Some(PendingCall::Watch(tx)) => Some(tx.clone()),
+                        _ => None,
+                    }
+                };
+                if let Some(tx) = sender
+                    && tx
+                        .send(WatchItem::Snapshot { cursor, snapshot })
+                        .await
+                        .is_err()
+                {
+                    node.pending.write().await.remove(&call_id);
+                    let _ = node
+                        .outbound_tx
+                        .send(Frame::Cancel {
+                            call_id,
+                            generation: Some(node.descriptor.generation),
+                        })
+                        .await;
+                }
+            }
+            Frame::WatchDelta {
+                call_id,
+                cursor,
+                delta,
+            } => {
+                let sender = {
+                    let guard = node.pending.read().await;
+                    match guard.get(&call_id) {
+                        Some(PendingCall::Watch(tx)) => Some(tx.clone()),
+                        _ => None,
+                    }
+                };
+                if let Some(tx) = sender
+                    && tx.send(WatchItem::Delta { cursor, delta }).await.is_err()
+                {
+                    node.pending.write().await.remove(&call_id);
+                    let _ = node
+                        .outbound_tx
+                        .send(Frame::Cancel {
+                            call_id,
+                            generation: Some(node.descriptor.generation),
+                        })
+                        .await;
+                }
+            }
             Frame::Error { call_id, error } => {
                 if let Some(pending) = node.pending.write().await.remove(&call_id) {
                     match pending {
@@ -278,6 +385,9 @@ impl NodeRegistry {
                         PendingCall::Stream(tx) => {
                             let _ = tx.send(StreamItem::Error(error)).await;
                         }
+                        PendingCall::Watch(tx) => {
+                            let _ = tx.send(WatchItem::Error(error)).await;
+                        }
                     }
                 }
             }
@@ -286,5 +396,49 @@ impl NodeRegistry {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use conex_proto::ErrorCode;
+
+    fn sample_desc(node_id: &str, generation: u64) -> NodeDescriptor {
+        NodeDescriptor {
+            node_id: node_id.into(),
+            display_name: node_id.into(),
+            generation,
+            direct_endpoint: None,
+            capabilities: vec![],
+        }
+    }
+
+    #[tokio::test]
+    async fn generation_fencing_rejects_stale_node_and_disconnect_returns_outcome_unknown() {
+        let reg = NodeRegistry::new();
+        let (tx1, mut rx1) = mpsc::channel(8);
+        reg.register(sample_desc("n1", 2), tx1).await.unwrap();
+
+        // Stale generation <= 2 is rejected.
+        let (tx_stale, _rx_stale) = mpsc::channel(8);
+        let err = reg.register(sample_desc("n1", 2), tx_stale).await.err().unwrap();
+        assert_eq!(err.code, ErrorCode::Stale);
+
+        // Start an in-flight call, then disconnect node -> caller receives OutcomeUnknown.
+        let reg = Arc::new(reg);
+        let reg_clone = Arc::clone(&reg);
+        let call_task = tokio::spawn(async move {
+            reg_clone
+                .call("n1", "ops/run", serde_json::json!({}), Some(5_000))
+                .await
+        });
+
+        let frame = rx1.recv().await.unwrap();
+        assert!(matches!(frame, Frame::Call { .. }));
+
+        reg.unregister("n1", 2).await;
+        let call_err = call_task.await.unwrap().unwrap_err();
+        assert_eq!(call_err.code, ErrorCode::OutcomeUnknown);
     }
 }

@@ -4,3 +4,23 @@ hub_ws_url = "wss://conex.example.com/ws/node"
 hub_token = "replace-with-strong-node-token"
 direct_listen = "0.0.0.0:8788"
 direct_endpoint = "https://home-node.lan:8788"
+
+[modules.metrics]
+enabled = true
+export = "relay-allowed"
+
+[modules.relations]
+enabled = true
+export = "relay-allowed"
+
+# [modules.llm_openai]
+# enabled = true
+# provider_id = "omniroute"
+# base_url = "http://127.0.0.1:11434/v1"
+# model_allowlist = ["qwen2.5-coder:32b"]
+# export = "relay-allowed"
+
+# [modules.agent]
+# enabled = true
+# backend = "omp"
+# export = "relay-allowed"

@@ -45,6 +45,69 @@ impl StreamSender {
     }
 }
 
+/// Wire-ready messages emitted by a `Watch` capability (snapshot + cursor-ordered deltas).
+#[derive(Debug, Clone)]
+pub enum WatchMessage {
+    Snapshot {
+        cursor: u64,
+        snapshot: serde_json::Value,
+    },
+    Delta {
+        cursor: u64,
+        delta: serde_json::Value,
+    },
+    Error(ConexError),
+}
+
+/// Bounded sender for cursor-based `Watch` capabilities.
+#[derive(Clone)]
+pub struct WatchSender {
+    tx: mpsc::Sender<WatchMessage>,
+}
+
+impl WatchSender {
+    pub fn new(capacity: usize) -> (Self, mpsc::Receiver<WatchMessage>) {
+        let (tx, rx) = mpsc::channel(capacity);
+        (Self { tx }, rx)
+    }
+
+    pub async fn send_snapshot<T: Serialize>(
+        &self,
+        cursor: u64,
+        snapshot: &T,
+    ) -> Result<(), ConexError> {
+        let value = serde_json::to_value(snapshot)
+            .map_err(|e| ConexError::internal(format!("serialize watch snapshot: {e}")))?;
+        self.tx
+            .send(WatchMessage::Snapshot {
+                cursor,
+                snapshot: value,
+            })
+            .await
+            .map_err(|_| ConexError::cancelled("watch consumer closed"))
+    }
+
+    pub async fn send_delta<T: Serialize>(
+        &self,
+        cursor: u64,
+        delta: &T,
+    ) -> Result<(), ConexError> {
+        let value = serde_json::to_value(delta)
+            .map_err(|e| ConexError::internal(format!("serialize watch delta: {e}")))?;
+        self.tx
+            .send(WatchMessage::Delta {
+                cursor,
+                delta: value,
+            })
+            .await
+            .map_err(|_| ConexError::cancelled("watch consumer closed"))
+    }
+
+    pub async fn fail(&self, error: ConexError) {
+        let _ = self.tx.send(WatchMessage::Error(error)).await;
+    }
+}
+
 /// Execution context passed into every capability invocation.
 #[derive(Clone)]
 pub struct CallContext {
@@ -138,6 +201,19 @@ pub trait CapabilityHandler: Send + Sync {
     ) -> Result<Option<serde_json::Value>, ConexError> {
         Err(ConexError::invalid_input(format!(
             "capability '{}' does not support streaming",
+            self.descriptor().name
+        )))
+    }
+
+    async fn watch(
+        &self,
+        _ctx: CallContext,
+        _cursor: Option<u64>,
+        _input: serde_json::Value,
+        _tx: WatchSender,
+    ) -> Result<(), ConexError> {
+        Err(ConexError::invalid_input(format!(
+            "capability '{}' does not support watch subscriptions",
             self.descriptor().name
         )))
     }
@@ -278,6 +354,70 @@ where
     })
 }
 
+/// Typed builder for cursor-based `Watch` capabilities (snapshot + ordered deltas).
+pub fn watch_fn<Req, Snap, F, Fut>(
+    name: impl Into<String>,
+    export: ExportPolicy,
+    description: impl Into<String>,
+    sensitive: bool,
+    func: F,
+) -> Arc<dyn CapabilityHandler>
+where
+    Req: DeserializeOwned + JsonSchema + Send + Sync + 'static,
+    Snap: Serialize + JsonSchema + Send + Sync + 'static,
+    F: Fn(CallContext, Option<u64>, Req, WatchSender) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<(), ConexError>> + Send + 'static,
+{
+    let input_schema = serde_json::to_value(schemars::schema_for!(Req)).ok();
+    let output_schema = serde_json::to_value(schemars::schema_for!(Snap)).ok();
+    let descriptor = CapabilityDescriptor {
+        name: name.into(),
+        kind: CapabilityKind::Watch,
+        export,
+        description: description.into(),
+        sensitive,
+        input_schema,
+        output_schema,
+    };
+
+    struct TypedWatch<Req, Snap, F, Fut> {
+        descriptor: CapabilityDescriptor,
+        func: F,
+        _marker: std::marker::PhantomData<fn(Req, Snap) -> Fut>,
+    }
+
+    #[async_trait]
+    impl<Req, Snap, F, Fut> CapabilityHandler for TypedWatch<Req, Snap, F, Fut>
+    where
+        Req: DeserializeOwned + Send + Sync + 'static,
+        Snap: Serialize + Send + Sync + 'static,
+        F: Fn(CallContext, Option<u64>, Req, WatchSender) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), ConexError>> + Send + 'static,
+    {
+        fn descriptor(&self) -> CapabilityDescriptor {
+            self.descriptor.clone()
+        }
+
+        async fn watch(
+            &self,
+            ctx: CallContext,
+            cursor: Option<u64>,
+            input: serde_json::Value,
+            tx: WatchSender,
+        ) -> Result<(), ConexError> {
+            let typed: Req = serde_json::from_value(input)
+                .map_err(|e| ConexError::invalid_input(format!("invalid input: {e}")))?;
+            (self.func)(ctx, cursor, typed, tx).await
+        }
+    }
+
+    Arc::new(TypedWatch::<Req, Snap, F, Fut> {
+        descriptor,
+        func,
+        _marker: std::marker::PhantomData,
+    })
+}
+
 /// Invocation metadata exposed to middleware layers.
 #[derive(Debug, Clone)]
 pub struct Invocation {
@@ -354,5 +494,125 @@ impl CapabilityRegistry {
             id: "local".to_string(),
             kind: PrincipalKind::Node,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use conex_proto::ErrorCode;
+
+    #[tokio::test]
+    async fn call_local_preserves_is_relayed_and_blocks_direct_only_laundering() {
+        let mut reg = CapabilityRegistry::new();
+        reg.register(call_fn(
+            "secret/read",
+            ExportPolicy::DirectOnly,
+            "Direct-only secret reader",
+            true,
+            |_ctx, _in: serde_json::Value| async move { Ok(serde_json::json!({"ok": true})) },
+        ))
+        .unwrap();
+        reg.register(call_fn(
+            "public/wrapper",
+            ExportPolicy::RelayAllowed,
+            "Composed wrapper attempting to call secret/read",
+            false,
+            |ctx, _in: serde_json::Value| async move {
+                let res: serde_json::Value =
+                    ctx.call_local("secret/read", &serde_json::json!({})).await?;
+                Ok(res)
+            },
+        ))
+        .unwrap();
+
+        let reg = Arc::new(reg);
+        let (_tx, rx) = watch::channel(false);
+
+        // Direct caller succeeds through composition.
+        let ok = reg
+            .dispatch_call(
+                "public/wrapper",
+                serde_json::json!({}),
+                CapabilityRegistry::local_principal(),
+                false,
+                rx.clone(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok["ok"], true);
+
+        // Relayed caller MUST be rejected when composed capability calls DirectOnly dependency.
+        let err = reg
+            .dispatch_call(
+                "public/wrapper",
+                serde_json::json!({}),
+                CapabilityRegistry::local_principal(),
+                true,
+                rx,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::Forbidden);
+    }
+
+    #[tokio::test]
+    async fn watch_fn_emits_snapshot_and_ordered_deltas() {
+        let mut reg = CapabilityRegistry::new();
+        reg.register(watch_fn::<serde_json::Value, serde_json::Value, _, _>(
+            "state/watch",
+            ExportPolicy::RelayAllowed,
+            "Watch state changes",
+            false,
+            |_ctx, cursor, _in, tx| async move {
+                let base = cursor.unwrap_or(0);
+                tx.send_snapshot(base + 1, &serde_json::json!({"count": 1}))
+                    .await?;
+                tx.send_delta(base + 2, &serde_json::json!({"count": 2}))
+                    .await?;
+                Ok(())
+            },
+        ))
+        .unwrap();
+
+        let reg = Arc::new(reg);
+        let handler = reg.get("state/watch").unwrap();
+        assert_eq!(handler.descriptor().kind, CapabilityKind::Watch);
+
+        let (tx, mut rx) = WatchSender::new(8);
+        let (_c_tx, c_rx) = watch::channel(false);
+        let ctx = CallContext::new(
+            "watch-1",
+            CapabilityRegistry::local_principal(),
+            false,
+            c_rx,
+            Arc::clone(&reg),
+        );
+        handler
+            .watch(ctx, Some(10), serde_json::json!({}), tx)
+            .await
+            .unwrap();
+
+        let first = rx.recv().await.unwrap();
+        assert!(matches!(first, WatchMessage::Snapshot { cursor: 11, .. }));
+        let second = rx.recv().await.unwrap();
+        assert!(matches!(second, WatchMessage::Delta { cursor: 12, .. }));
+    }
+
+    #[test]
+    fn duplicate_capability_registration_is_rejected() {
+        let mut reg = CapabilityRegistry::new();
+        let make = || {
+            call_fn(
+                "dup/op",
+                ExportPolicy::RelayAllowed,
+                "dup",
+                false,
+                |_ctx, _in: serde_json::Value| async move { Ok(serde_json::json!({})) },
+            )
+        };
+        reg.register(make()).unwrap();
+        let err = reg.register(make()).unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidInput);
     }
 }

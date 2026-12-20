@@ -17,7 +17,7 @@ use conex_proto::{
 };
 use conex_runtime::{
     CallContext, CapabilityHandler, CapabilityRegistry, Invocation, LayerStack, Module,
-    StreamSender,
+    StreamSender, WatchMessage, WatchSender,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -300,6 +300,19 @@ async fn run_hub_session(
                             cancels.lock().await.remove(&call_id);
                         });
                     }
+                    Frame::Watch { call_id, capability, cursor, input } => {
+                        let reg = Arc::clone(&registry);
+                        let layers = layers.clone();
+                        let out = out_tx.clone();
+                        let cancels = Arc::clone(&active_cancels);
+                        let (c_tx, c_rx) = watch::channel(false);
+                        cancels.lock().await.insert(call_id.clone(), c_tx);
+
+                        tokio::spawn(async move {
+                            execute_relayed_watch(call_id.clone(), capability, cursor, input, reg, layers, c_rx, out).await;
+                            cancels.lock().await.remove(&call_id);
+                        });
+                    }
                     Frame::Cancel { call_id, .. } => {
                         if let Some(c_tx) = active_cancels.lock().await.remove(&call_id) {
                             let _ = c_tx.send(true);
@@ -427,6 +440,96 @@ async fn execute_relayed_call(
                     error: ConexError::invalid_input("watch capabilities require Frame::Watch"),
                 })
                 .await;
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn execute_relayed_watch(
+    call_id: String,
+    capability: String,
+    cursor: Option<u64>,
+    input: serde_json::Value,
+    registry: Arc<CapabilityRegistry>,
+    layers: LayerStack,
+    cancel_rx: watch::Receiver<bool>,
+    out_tx: mpsc::Sender<Frame>,
+) {
+    let Some(handler) = registry.get(&capability) else {
+        let _ = out_tx
+            .send(Frame::Error {
+                call_id,
+                error: ConexError::not_found(format!("capability not found: {capability}")),
+            })
+            .await;
+        return;
+    };
+
+    let desc = handler.descriptor();
+    if desc.kind != CapabilityKind::Watch {
+        let _ = out_tx
+            .send(Frame::Error {
+                call_id,
+                error: ConexError::invalid_input(format!(
+                    "capability '{capability}' is not a watch capability"
+                )),
+            })
+            .await;
+        return;
+    }
+
+    let caller = Principal {
+        id: "hub-relay".to_string(),
+        kind: PrincipalKind::User,
+    };
+    let inv = Invocation {
+        call_id: call_id.clone(),
+        capability: desc,
+        caller: caller.clone(),
+        is_relayed: true,
+    };
+    if let Err(error) = layers.run_before(&inv) {
+        let _ = out_tx.send(Frame::Error { call_id, error }).await;
+        return;
+    }
+
+    let started = Instant::now();
+    let ctx = CallContext::new(call_id.clone(), caller, true, cancel_rx, registry);
+    let (watch_tx, mut watch_rx) = WatchSender::new(32);
+    let out_clone = out_tx.clone();
+    let cid = call_id.clone();
+
+    let forwarder = tokio::spawn(async move {
+        while let Some(msg) = watch_rx.recv().await {
+            let frame = match msg {
+                WatchMessage::Snapshot { cursor, snapshot } => Frame::WatchSnapshot {
+                    call_id: cid.clone(),
+                    cursor,
+                    snapshot,
+                },
+                WatchMessage::Delta { cursor, delta } => Frame::WatchDelta {
+                    call_id: cid.clone(),
+                    cursor,
+                    delta,
+                },
+                WatchMessage::Error(error) => Frame::Error {
+                    call_id: cid.clone(),
+                    error,
+                },
+            };
+            if out_clone.send(frame).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    let res = handler.watch(ctx, cursor, input, watch_tx).await;
+    let _ = forwarder.await;
+    match res {
+        Ok(()) => layers.run_after(&inv, started.elapsed(), true),
+        Err(error) => {
+            layers.run_after(&inv, started.elapsed(), false);
+            let _ = out_tx.send(Frame::Error { call_id, error }).await;
         }
     }
 }

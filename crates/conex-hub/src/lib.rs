@@ -22,7 +22,7 @@ use tokio::net::TcpListener;
 use tracing::info;
 
 use crate::registry::NodeRegistry;
-use crate::store::{HubStore, UsageSummary};
+use crate::store::{Annotation, HubStore, UsageSummary};
 
 const WORKBENCH_HTML: &str = include_str!("workbench.html");
 
@@ -99,6 +99,10 @@ impl Hub {
             .route("/health", get(health))
             .route("/api/directory", get(directory))
             .route("/api/usage", get(usage))
+            .route(
+                "/api/annotations",
+                get(list_annotations).post(upsert_annotation),
+            )
             .route("/api/nodes/{node_id}/call/{*capability}", post(relay_call))
             .route("/ws/node", get(ws::node_ws_handler))
             .route("/v1/models", get(bridges::openai::v1_models))
@@ -152,6 +156,31 @@ async fn usage(
 ) -> Result<Json<Vec<UsageSummary>>, (StatusCode, Json<ConexError>)> {
     let summary = state.store.usage_summary().map_err(map_err)?;
     Ok(Json(summary))
+}
+
+#[derive(Deserialize)]
+struct UpsertAnnotationRequest {
+    entity_id: String,
+    note: String,
+}
+
+async fn list_annotations(
+    State(state): State<Arc<HubState>>,
+) -> Result<Json<Vec<Annotation>>, (StatusCode, Json<ConexError>)> {
+    let notes = state.store.list_annotations().map_err(map_err)?;
+    Ok(Json(notes))
+}
+
+async fn upsert_annotation(
+    State(state): State<Arc<HubState>>,
+    Json(req): Json<UpsertAnnotationRequest>,
+) -> Result<Json<Annotation>, (StatusCode, Json<ConexError>)> {
+    let now_ms = conex_runtime::auth::now_unix_secs() * 1000;
+    let saved = state
+        .store
+        .upsert_annotation(&req.entity_id, &req.note, now_ms)
+        .map_err(map_err)?;
+    Ok(Json(saved))
 }
 
 async fn relay_call(

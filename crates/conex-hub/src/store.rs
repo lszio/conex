@@ -15,6 +15,13 @@ pub struct UsageSummary {
     pub total_tokens: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Annotation {
+    pub entity_id: String,
+    pub note: String,
+    pub updated_at_ms: u64,
+}
+
 /// Local-first SQLite store for `conex-hub`.
 ///
 /// Persists only hashed API keys, revoked grants, user annotations, and token usage
@@ -156,6 +163,48 @@ impl HubStore {
         }
         Ok(out)
     }
+
+    pub fn upsert_annotation(
+        &self,
+        entity_id: &str,
+        note: &str,
+        now_ms: u64,
+    ) -> Result<Annotation, ConexError> {
+        let conn = self.conn.lock().expect("hub store lock");
+        conn.execute(
+            "INSERT INTO annotations (entity_id, note, updated_at_ms)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(entity_id) DO UPDATE SET note = excluded.note, updated_at_ms = excluded.updated_at_ms",
+            params![entity_id, note, now_ms as i64],
+        )
+        .map_err(|e| ConexError::internal(format!("upsert annotation: {e}")))?;
+        Ok(Annotation {
+            entity_id: entity_id.to_string(),
+            note: note.to_string(),
+            updated_at_ms: now_ms,
+        })
+    }
+
+    pub fn list_annotations(&self) -> Result<Vec<Annotation>, ConexError> {
+        let conn = self.conn.lock().expect("hub store lock");
+        let mut stmt = conn
+            .prepare("SELECT entity_id, note, updated_at_ms FROM annotations ORDER BY entity_id ASC")
+            .map_err(|e| ConexError::internal(format!("query annotations: {e}")))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(Annotation {
+                    entity_id: row.get(0)?,
+                    note: row.get(1)?,
+                    updated_at_ms: row.get::<_, i64>(2)? as u64,
+                })
+            })
+            .map_err(|e| ConexError::internal(format!("map annotations: {e}")))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| ConexError::internal(format!("read annotation row: {e}")))?);
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -163,7 +212,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn api_key_hash_revocation_and_usage_accounting() {
+    fn api_key_hash_revocation_usage_and_annotations() {
         let store = HubStore::in_memory().unwrap();
         store.upsert_api_key("sk-test-123", "laptop", 1000).unwrap();
         assert!(store.verify_api_key("sk-test-123"));
@@ -178,5 +227,12 @@ mod tests {
         assert_eq!(summary.len(), 1);
         assert_eq!(summary[0].calls, 2);
         assert_eq!(summary[0].total_tokens, 50);
+
+        store
+            .upsert_annotation("node-home", "Primary workstation", 2000)
+            .unwrap();
+        let notes = store.list_annotations().unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].note, "Primary workstation");
     }
 }
